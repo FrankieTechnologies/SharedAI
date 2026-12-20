@@ -372,7 +372,9 @@ fn render_expose_provider_popup(
     anchor_r: Rect,
     just_toggled: bool,
 ) {
-    let visible_providers: Vec<TunnelProvider> = TunnelProvider::ALL
+    let visible_providers: Vec<TunnelProvider> = state
+        .config
+        .ordered_providers()
         .into_iter()
         .filter(|p| state.config.is_provider_enabled_for_mcp(p.id()))
         .collect();

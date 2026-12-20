@@ -81,6 +81,7 @@ pub struct AppConfig {
     pub last_stable_tunnel_provider: Option<String>,
     pub hidden_tunnel_providers_shared: Vec<String>,
     pub hidden_tunnel_providers_mcp: Vec<String>,
+    pub tunnel_provider_order: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -111,11 +112,43 @@ impl Default for AppConfig {
             last_stable_tunnel_provider: None,
             hidden_tunnel_providers_shared: Vec::new(),
             hidden_tunnel_providers_mcp: Vec::new(),
+            tunnel_provider_order: Vec::new(),
         }
     }
 }
 
 impl AppConfig {
+    pub fn ordered_providers(&self) -> Vec<crate::core::tunnel::TunnelProvider> {
+        use crate::core::tunnel::TunnelProvider;
+        let mut out = Vec::with_capacity(TunnelProvider::ALL.len());
+        for id in &self.tunnel_provider_order {
+            if let Some(p) = TunnelProvider::from_id(id) {
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+        }
+        for p in TunnelProvider::ALL {
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    pub fn move_provider_order(&mut self, from_idx: usize, to_idx: usize) {
+        let mut list: Vec<String> = self
+            .ordered_providers()
+            .into_iter()
+            .map(|p| p.id().to_string())
+            .collect();
+        if from_idx < list.len() && to_idx < list.len() && from_idx != to_idx {
+            let item = list.remove(from_idx);
+            list.insert(to_idx, item);
+            self.tunnel_provider_order = list;
+            self.save();
+        }
+    }
     pub fn base_dir() -> PathBuf {
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
     }

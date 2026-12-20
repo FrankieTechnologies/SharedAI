@@ -210,7 +210,9 @@ pub(crate) fn render_provider_list(
     scroll_id: &str,
     for_mcp: bool,
 ) {
-    let visible: Vec<TunnelProvider> = TunnelProvider::ALL
+    let visible: Vec<TunnelProvider> = state
+        .config
+        .ordered_providers()
         .into_iter()
         .filter(|p| {
             if for_mcp {

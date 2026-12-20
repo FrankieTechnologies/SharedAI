@@ -901,10 +901,65 @@ fn render_cred_accordion_body(
 }
 
 fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
-    section_header(ui, pal, "OPCIONES DE EXPOSICIÓN");
     let w = ui.available_width();
+    ui.horizontal(|ui| {
+        ui.set_width(w);
+        let mut job = LayoutJob::default();
+        job.append(
+            "OPCIONES DE EXPOSICIÓN",
+            0.0,
+            TextFormat {
+                font_id: semibold(11.5),
+                color: pal.on_surface_muted,
+                extra_letter_spacing: 0.65,
+                ..Default::default()
+            },
+        );
+        ui.label(job);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let active = state.exposure_reorder_mode;
+            let (btn_r, btn_resp) =
+                ui.allocate_exact_size(Vec2::new(26.0, 24.0), Sense::click());
+            if btn_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let (bg, border, fg) = if active {
+                (pal.accent_soft, pal.accent_border, pal.accent_on_soft)
+            } else if btn_resp.hovered() {
+                (pal.surface_elevated, pal.outline, pal.on_surface)
+            } else {
+                (Color32::TRANSPARENT, Color32::TRANSPARENT, pal.on_surface_muted)
+            };
+            if bg != Color32::TRANSPARENT || border != Color32::TRANSPARENT {
+                ui.painter().rect(
+                    btn_r,
+                    CornerRadius::same(6),
+                    bg,
+                    Stroke::new(1.0, border),
+                    StrokeKind::Inside,
+                );
+            }
+            paint_glyph(ui.painter(), btn_r.center(), Icon::Settings2, 14.0, fg);
+            let tip = if active {
+                "Terminar reordenamiento"
+            } else {
+                "Reordenar tipos de conexión"
+            };
+            if btn_resp.on_hover_text(tip).clicked() {
+                state.exposure_reorder_mode = !state.exposure_reorder_mode;
+                if !state.exposure_reorder_mode {
+                    state.dragging_provider_idx = None;
+                }
+            }
+        });
+    });
+    ui.add_space(6.0);
+
     let mut toggle_shared: Option<&'static str> = None;
     let mut toggle_mcp: Option<&'static str> = None;
+    let reorder_mode = state.exposure_reorder_mode;
+    let ordered = state.config.ordered_providers();
+    let mut row_rects: Vec<Rect> = Vec::with_capacity(ordered.len());
 
     let list_resp = egui::Frame::new()
         .fill(pal.surface_card)
@@ -914,27 +969,37 @@ fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal:
             ui.set_width(w);
             ui.spacing_mut().item_spacing = Vec2::ZERO;
 
-            let total = TunnelProvider::ALL.len();
-            for (idx, provider) in TunnelProvider::ALL.into_iter().enumerate() {
+            let total = ordered.len();
+            for (idx, provider) in ordered.iter().copied().enumerate() {
                 let is_first = idx == 0;
                 let is_last = idx + 1 == total;
                 let pid = provider.id();
                 let shared_on = state.config.is_provider_enabled_for_shared(pid);
                 let mcp_on = state.config.is_provider_enabled_for_mcp(pid);
                 let any_on = shared_on || mcp_on;
+                let is_dragging = reorder_mode && state.dragging_provider_idx == Some(idx);
 
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 48.0), Sense::hover());
+                row_rects.push(rect);
                 let row_radius = CornerRadius {
                     nw: if is_first { 10 } else { 0 },
                     ne: if is_first { 10 } else { 0 },
                     sw: if is_last { 10 } else { 0 },
                     se: if is_last { 10 } else { 0 },
                 };
-                if resp.hovered() {
+                if is_dragging {
+                    ui.painter().rect(
+                        rect,
+                        row_radius,
+                        pal.accent_soft,
+                        Stroke::new(1.0, pal.accent_border),
+                        StrokeKind::Inside,
+                    );
+                } else if resp.hovered() {
                     ui.painter()
                         .rect_filled(rect, row_radius, pal.surface_elevated);
                 }
-                if !is_first {
+                if !is_first && !is_dragging {
                     ui.painter().line_segment(
                         [
                             Pos2::new(rect.left() + 1.0, rect.top()),
@@ -944,9 +1009,41 @@ fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal:
                     );
                 }
 
+                let left_shift = if reorder_mode { 18.0 } else { 0.0 };
+                if reorder_mode {
+                    let drag_zone = Rect::from_min_max(
+                        rect.min,
+                        Pos2::new((rect.right() - 82.0).max(rect.left() + 40.0), rect.max.y),
+                    );
+                    let drag_resp = ui.interact(
+                        drag_zone,
+                        ui.scope_id().with(("exp_drag", pid)),
+                        Sense::drag(),
+                    );
+                    if drag_resp.drag_started() {
+                        state.dragging_provider_idx = Some(idx);
+                    }
+                    if state.dragging_provider_idx == Some(idx) {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    } else if drag_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                    }
+                    paint_glyph(
+                        ui.painter(),
+                        Pos2::new(rect.left() + 14.0, rect.center().y),
+                        Icon::GripVertical,
+                        14.5,
+                        if is_dragging || drag_resp.hovered() {
+                            pal.accent_on_soft
+                        } else {
+                            pal.on_surface_muted
+                        },
+                    );
+                }
+
                 paint_provider_logo(
                     ui,
-                    Pos2::new(rect.left() + 22.0, rect.center().y),
+                    Pos2::new(rect.left() + 22.0 + left_shift, rect.center().y),
                     18.0,
                     provider,
                     if any_on {
@@ -956,7 +1053,7 @@ fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal:
                     },
                 );
 
-                let max_txt_w = (rect.width() - 126.0).max(60.0);
+                let max_txt_w = (rect.width() - 126.0 - left_shift).max(60.0);
                 let title_trunc = truncate_text_to_width(
                     ui.painter(),
                     provider.label(),
@@ -971,7 +1068,7 @@ fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal:
                 );
                 paint_two_line_centered(
                     ui.painter(),
-                    rect.left() + 42.0,
+                    rect.left() + 42.0 + left_shift,
                     rect.center().y,
                     &title_trunc,
                     semibold(12.5),
@@ -1109,6 +1206,23 @@ fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal:
         Stroke::new(1.0, pal.outline),
         StrokeKind::Inside,
     );
+
+    if let Some(drag_idx) = state.dragging_provider_idx {
+        let still_down = ui.ctx().input(|i| i.pointer.any_down());
+        if !still_down || !reorder_mode {
+            state.dragging_provider_idx = None;
+        } else if let Some(pos) = ui.ctx().input(|i| i.pointer.interact_pos()) {
+            if let Some(target_idx) = row_rects
+                .iter()
+                .position(|r| pos.y >= r.top() && pos.y <= r.bottom())
+            {
+                if target_idx != drag_idx {
+                    state.config.move_provider_order(drag_idx, target_idx);
+                    state.dragging_provider_idx = Some(target_idx);
+                }
+            }
+        }
+    }
 
     if let Some(pid) = toggle_shared {
         state.config.toggle_provider_for_shared(pid);
