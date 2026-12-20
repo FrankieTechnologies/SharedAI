@@ -1,7 +1,7 @@
 use crate::core::shares::{matches_path_or_ancestor, SharedFolder};
 use crate::core::tunnel::TunnelProvider;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
-use crate::ui::state::{AppState, AppTab, ShareMoveAnim, ShareRightView};
+use crate::ui::state::{AppState, AppTab, ShareRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
     info_link_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
@@ -12,8 +12,6 @@ use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
     StrokeKind, Vec2,
 };
-use std::collections::HashMap;
-use std::time::Instant;
 
 pub fn render_shares_tab(
     state: &mut AppState,
@@ -87,17 +85,6 @@ fn render_shares_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
     let mut select_req: Option<String> = None;
     let mut remove_req: Option<String> = None;
     let mut toggle_active_req: Option<(String, bool)> = None;
-    let mut new_last_y: HashMap<String, f32> = HashMap::new();
-
-    let anim_snapshot = state.share_move_anim.clone();
-    let anim_t = anim_snapshot.as_ref().map(|a| {
-        (a.started_at.elapsed().as_secs_f32() / a.duration_secs.max(0.01)).clamp(0.0, 1.0)
-    });
-    let anim_share_id = match (&anim_snapshot, anim_t) {
-        (Some(a), Some(t)) if t < 1.0 => Some(a.share_id.as_str()),
-        _ => None,
-    };
-    let mut flying_card: Option<(SharedFolder, Rect, bool)> = None;
 
     egui::ScrollArea::vertical()
         .id_salt("active_shares_list")
@@ -124,6 +111,8 @@ fn render_shares_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                     });
             }
 
+            let is_exposed = state.is_tunnel_running() && state.public_url.is_some();
+
             if !active_list.is_empty() {
                 ui.label(
                     RichText::new(format!("ACTIVOS ({})", active_list.len()))
@@ -136,10 +125,8 @@ fn render_shares_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                     pal,
                     card_w,
                     &active_list,
+                    is_exposed,
                     state.selected_share_id.as_deref(),
-                    anim_share_id,
-                    &mut new_last_y,
-                    &mut flying_card,
                     &mut select_req,
                     &mut remove_req,
                     &mut toggle_active_req,
@@ -161,51 +148,17 @@ fn render_shares_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                     pal,
                     card_w,
                     &inactive_list,
+                    is_exposed,
                     state.selected_share_id.as_deref(),
-                    anim_share_id,
-                    &mut new_last_y,
-                    &mut flying_card,
                     &mut select_req,
                     &mut remove_req,
                     &mut toggle_active_req,
                 );
             }
-
-            // Tarjeta animada flotante al cambiar entre ACTIVOS e INACTIVOS
-            if let (Some(anim), Some(t), Some((sh, target_rect, selected))) =
-                (&anim_snapshot, anim_t, flying_card)
-            {
-                if t < 1.0 {
-                    let ease = 1.0 - (1.0 - t).powi(3);
-                    let cur_y = egui::lerp(anim.from_y..=target_rect.top(), ease);
-                    let lift = (1.0 - (2.0 * t - 1.0).powi(2)).max(0.0);
-                    let fly_rect = Rect::from_min_size(
-                        Pos2::new(target_rect.left(), cur_y),
-                        target_rect.size(),
-                    );
-                    paint_flying_share_card(ui, pal, fly_rect, &sh, selected, lift);
-                    ui.ctx().request_repaint();
-                }
-            }
         });
 
-    if matches!(anim_t, Some(t) if t >= 1.0) {
-        state.share_move_anim = None;
-    }
-    state.share_last_y = new_last_y;
-
     if let Some((id, new_val)) = toggle_active_req {
-        let from_y = state.share_last_y.get(&id).copied();
         state.set_share_active(&id, new_val);
-        if let Some(fy) = from_y {
-            state.share_move_anim = Some(ShareMoveAnim {
-                share_id: id,
-                from_y: fy,
-                started_at: Instant::now(),
-                duration_secs: 0.30,
-            });
-            ui.ctx().request_repaint();
-        }
         return;
     }
     if let Some(id) = remove_req {
@@ -231,10 +184,8 @@ fn render_shares_group_container(
     pal: &ThemePalette,
     card_w: f32,
     items: &[&SharedFolder],
+    is_exposed: bool,
     selected_id: Option<&str>,
-    anim_share_id: Option<&str>,
-    new_last_y: &mut HashMap<String, f32>,
-    flying_card: &mut Option<(SharedFolder, Rect, bool)>,
     select_req: &mut Option<String>,
     remove_req: &mut Option<String>,
     toggle_active_req: &mut Option<(String, bool)>,
@@ -253,7 +204,6 @@ fn render_shares_group_container(
             Pos2::new(container_rect.left(), container_rect.top() + idx as f32 * ROW_H),
             Vec2::new(card_w, ROW_H),
         );
-        new_last_y.insert(sh.id.clone(), row_rect.top());
 
         let is_first = idx == 0;
         let is_last = idx + 1 == items.len();
@@ -265,23 +215,6 @@ fn render_shares_group_container(
             sw: if is_last { 10 } else { 0 },
             se: if is_last { 10 } else { 0 },
         };
-
-        if anim_share_id == Some(sh.id.as_str()) {
-            // Espacio receptor sutil mientras aterriza la tarjeta animada
-            ui.painter()
-                .rect_filled(row_rect, row_radius, pal.surface);
-            if idx > 0 {
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(row_rect.left() + 1.0, row_rect.top()),
-                        Pos2::new(row_rect.right() - 1.0, row_rect.top()),
-                    ],
-                    Stroke::new(1.0, pal.outline),
-                );
-            }
-            *flying_card = Some(((*sh).clone(), row_rect, selected));
-            continue;
-        }
 
         let resp = ui.interact(
             row_rect,
@@ -321,7 +254,7 @@ fn render_shares_group_container(
             pal,
             row_rect,
             sh,
-            true,
+            is_exposed,
             resp.clicked(),
             select_req,
             remove_req,
@@ -338,67 +271,13 @@ fn render_shares_group_container(
     );
 }
 
-fn paint_flying_share_card(
-    ui: &mut egui::Ui,
-    pal: &ThemePalette,
-    rect: Rect,
-    sh: &SharedFolder,
-    selected: bool,
-    lift: f32,
-) {
-    let shadow_alpha = ((if pal.is_dark { 95.0 } else { 48.0 }) * lift)
-        .round()
-        .clamp(0.0, 255.0) as u8;
-    if shadow_alpha > 0 {
-        let shadow_rect = rect.translate(Vec2::new(0.0, 4.0 * lift)).expand(2.0 * lift);
-        ui.painter().rect_filled(
-            shadow_rect,
-            CornerRadius::same(12),
-            Color32::from_rgba_unmultiplied(0, 0, 0, shadow_alpha),
-        );
-    }
-
-    let bg = if selected {
-        pal.accent_card_bg
-    } else {
-        pal.surface_elevated
-    };
-    let border_col = if lift > 0.15 {
-        pal.accent_border
-    } else {
-        pal.outline
-    };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(10),
-        bg,
-        Stroke::new(1.0, border_col),
-        StrokeKind::Inside,
-    );
-
-    let mut dummy_sel = None;
-    let mut dummy_rem = None;
-    let mut dummy_tog = None;
-    paint_share_row_content(
-        ui,
-        pal,
-        rect,
-        sh,
-        false,
-        false,
-        &mut dummy_sel,
-        &mut dummy_rem,
-        &mut dummy_tog,
-    );
-}
-
 #[allow(clippy::too_many_arguments)]
 fn paint_share_row_content(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
     rect: Rect,
     sh: &SharedFolder,
-    interactive: bool,
+    is_exposed: bool,
     row_clicked: bool,
     select_req: &mut Option<String>,
     remove_req: &mut Option<String>,
@@ -406,10 +285,10 @@ fn paint_share_row_content(
 ) {
     let icon_col = if !sh.active {
         pal.outline_variant
-    } else if sh.requires_password() {
-        pal.amber_pause
-    } else {
+    } else if is_exposed {
         pal.led_green
+    } else {
+        pal.amber_pause
     };
     paint_glyph(
         ui.painter(),
@@ -463,86 +342,49 @@ fn paint_share_row_content(
         Vec2::new(40.0, 22.0),
     );
     let mut sw_clicked = false;
-    ui.scope_builder(egui::UiBuilder::new().max_rect(sw_rect), |ui| {
-        if interactive {
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .id_salt(("share_sw", &sh.id))
+            .max_rect(sw_rect),
+        |ui| {
             if toggle_switch(ui, pal, sh.active, "Activar shared") {
                 sw_clicked = true;
             }
-        } else {
-            let track_bg = if sh.active {
-                pal.accent
-            } else {
-                pal.surface
-            };
-            ui.painter().rect(
-                sw_rect,
-                CornerRadius::same(11),
-                track_bg,
-                Stroke::new(1.0, if sh.active { pal.accent } else { pal.outline }),
-                StrokeKind::Inside,
-            );
-            let knob_x = if sh.active {
-                sw_rect.right() - 11.0
-            } else {
-                sw_rect.left() + 11.0
-            };
-            ui.painter().circle_filled(
-                Pos2::new(knob_x, sw_rect.center().y),
-                7.5,
-                if sh.active {
-                    Color32::WHITE
-                } else {
-                    pal.on_surface_muted
-                },
-            );
-        }
-    });
+        },
+    );
 
     let del_rect = Rect::from_center_size(
         Pos2::new(rect.right() - 16.0, rect.center().y),
         Vec2::splat(22.0),
     );
-    let del_clicked = if interactive {
-        let del_resp = ui.interact(
-            del_rect,
-            ui.scope_id().with(("del_share", &sh.id)),
-            Sense::click(),
-        );
+    let del_resp = ui.interact(
+        del_rect,
+        ui.scope_id().with(("del_share", &sh.id)),
+        Sense::click(),
+    );
+    if del_resp.hovered() {
+        ui.painter()
+            .rect_filled(del_rect, CornerRadius::same(6), pal.red_soft);
+    }
+    paint_glyph(
+        ui.painter(),
+        del_rect.center(),
+        Icon::X,
+        14.0,
         if del_resp.hovered() {
-            ui.painter()
-                .rect_filled(del_rect, CornerRadius::same(6), pal.red_soft);
-        }
-        paint_glyph(
-            ui.painter(),
-            del_rect.center(),
-            Icon::X,
-            14.0,
-            if del_resp.hovered() {
-                pal.red_disconnect
-            } else {
-                pal.on_surface_muted
-            },
-        );
-        del_resp.clicked()
-    } else {
-        paint_glyph(
-            ui.painter(),
-            del_rect.center(),
-            Icon::X,
-            14.0,
-            pal.on_surface_muted,
-        );
-        false
-    };
+            pal.red_disconnect
+        } else {
+            pal.on_surface_muted
+        },
+    );
+    let del_clicked = del_resp.clicked();
 
-    if interactive {
-        if sw_clicked {
-            *toggle_active_req = Some((sh.id.clone(), !sh.active));
-        } else if del_clicked {
-            *remove_req = Some(sh.id.clone());
-        } else if row_clicked {
-            *select_req = Some(sh.id.clone());
-        }
+    if sw_clicked {
+        *toggle_active_req = Some((sh.id.clone(), !sh.active));
+    } else if del_clicked {
+        *remove_req = Some(sh.id.clone());
+    } else if row_clicked {
+        *select_req = Some(sh.id.clone());
     }
 }
 

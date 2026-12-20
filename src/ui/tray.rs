@@ -278,7 +278,7 @@ pub fn render_tray_viewport(
                     &pal,
                     Icon::ExternalLink,
                     pal.accent,
-                    "Abrir FTP for AI",
+                    concat!("Abrir ", crate::app_name!()),
                     pal.on_surface,
                     true,
                     None,

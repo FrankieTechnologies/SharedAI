@@ -1,4 +1,6 @@
-use crate::ui::icons::{cap_center_offset_y, paint_glyph, semibold, Icon};
+use crate::ui::icons::{
+    cap_center_offset_y, paint_custom_icon, paint_glyph, semibold, CustomIcon, Icon,
+};
 use crate::ui::settings_modal::render_settings_screenshot_overlay;
 use crate::ui::state::{AppState, AppTab};
 use crate::ui::tab_gist::render_gist_tab;
@@ -17,41 +19,47 @@ use egui::{
 const SIDEBAR_COLLAPSED_W: f32 = 52.0;
 const SIDEBAR_EXPANDED_W: f32 = 188.0;
 
+#[derive(Clone, Copy)]
+enum NavIcon {
+    Lucide(Icon),
+    Custom(CustomIcon),
+}
+
 struct NavItem {
     tab: AppTab,
-    icon: Icon,
+    icon: NavIcon,
     label: &'static str,
 }
 
 const NAV_ITEMS: [NavItem; 6] = [
     NavItem {
         tab: AppTab::Tunnel,
-        icon: Icon::Radio,
+        icon: NavIcon::Lucide(Icon::Radio),
         label: "Túneles",
     },
     NavItem {
         tab: AppTab::Shares,
-        icon: Icon::FolderNetwork,
+        icon: NavIcon::Custom(CustomIcon::BookBookmark),
         label: "Compartidos",
     },
     NavItem {
         tab: AppTab::McpCreate,
-        icon: Icon::Plug,
+        icon: NavIcon::Lucide(Icon::Plug),
         label: "Nuevo MCP",
     },
     NavItem {
         tab: AppTab::McpProfiles,
-        icon: Icon::Cable,
+        icon: NavIcon::Custom(CustomIcon::BookPlug),
         label: "Perfiles MCP",
     },
     NavItem {
         tab: AppTab::Gist,
-        icon: Icon::Code,
+        icon: NavIcon::Lucide(Icon::Code),
         label: "GitHub Gist",
     },
     NavItem {
         tab: AppTab::Logs,
-        icon: Icon::Terminal,
+        icon: NavIcon::Lucide(Icon::Terminal),
         label: "Actividad",
     },
 ];
@@ -132,7 +140,7 @@ fn render_titlebar(
     let mut x_cur = titlebar_rect.left() + 44.0;
     let title_gal =
         ui.painter()
-            .layout_no_wrap("FTP for AI".to_string(), semibold(16.0), pal.on_surface);
+            .layout_no_wrap(crate::config::APP_NAME.to_string(), semibold(16.0), pal.on_surface);
     let title_w = title_gal.size().x;
     ui.painter().galley(
         Pos2::new(x_cur, titlebar_rect.center().y - title_gal.size().y * 0.5),
@@ -177,20 +185,56 @@ fn render_titlebar(
     let opt_rect = Rect::from_center_size(Pos2::new(min_rect.left() - 20.0, cy), Vec2::splat(32.0));
     let power_rect =
         Rect::from_center_size(Pos2::new(opt_rect.left() - 20.0, cy), Vec2::splat(32.0));
+    let zap_rect =
+        Rect::from_center_size(Pos2::new(power_rect.left() - 20.0, cy), Vec2::splat(32.0));
 
     let drag_rect = Rect::from_min_max(
         titlebar_rect.min,
-        Pos2::new(power_rect.left() - 6.0, titlebar_rect.bottom()),
+        Pos2::new(zap_rect.left() - 6.0, titlebar_rect.bottom()),
     );
     let drag_resp = ui.interact(drag_rect, Id::unique("tb_drag"), Sense::drag());
     if drag_resp.drag_started() {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
     }
 
+    let zap_resp = ui.interact(zap_rect, Id::unique("tb_zap"), Sense::click());
     let power_resp = ui.interact(power_rect, Id::unique("tb_power"), Sense::click());
     let opt_resp = ui.interact(opt_rect, Id::unique("tb_opt"), Sense::click());
     let min_resp = ui.interact(min_rect, Id::unique("tb_min"), Sense::click());
     let close_resp = ui.interact(close_rect, Id::unique("tb_close"), Sense::click());
+
+    if zap_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter()
+            .rect_filled(zap_rect, CornerRadius::same(8), pal.surface_elevated);
+    }
+    let mcp_active_count = state.active_mcp_count();
+    let mcp_on = mcp_active_count > 0;
+    let is_exposed = state.is_tunnel_running() && state.public_url.is_some();
+    let zap_col = if mcp_on && is_exposed {
+        pal.led_green
+    } else if mcp_on {
+        pal.amber_pause
+    } else if zap_resp.hovered() {
+        pal.on_surface
+    } else {
+        pal.on_surface_muted
+    };
+    paint_glyph(
+        ui.painter(),
+        zap_rect.center(),
+        Icon::Zap,
+        18.0,
+        zap_col,
+    );
+    if zap_resp.clicked() {
+        state.toggle_all_mcp_active();
+    }
+    zap_resp.on_hover_text(if mcp_on {
+        format!("Apagar perfiles MCP activos ({mcp_active_count})")
+    } else {
+        "Activar perfiles MCP".to_string()
+    });
 
     if power_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -441,7 +485,14 @@ fn render_sidebar_overlay(
                             pal.on_surface_muted
                         };
                         let icon_center = Pos2::new(item_rect.left() + 18.0, item_rect.center().y);
-                        paint_glyph(ui.painter(), icon_center, item.icon, 18.0, icon_col);
+                        match item.icon {
+                            NavIcon::Lucide(ic) => {
+                                paint_glyph(ui.painter(), icon_center, ic, 18.0, icon_col);
+                            }
+                            NavIcon::Custom(ic) => {
+                                paint_custom_icon(ui, icon_center, 18.0, ic, icon_col);
+                            }
+                        }
 
                         if item.tab == AppTab::Tunnel && state.is_tunnel_running() {
                             ui.painter().circle_filled(

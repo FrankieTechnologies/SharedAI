@@ -6,9 +6,9 @@ use crate::ui::icons::{
 use crate::ui::state::{AppState, AppTab, McpClientTab, McpRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
-    info_link_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
+    info_link_panel_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
     setting_toggle_row, small_accent_btn, small_secondary_btn, styled_singleline_input,
-    toggle_switch, truncate_text_to_width, LinkTileAction,
+    toggle_switch, truncate_text_to_width, McpLinkTileAction,
 };
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
@@ -108,6 +108,8 @@ fn render_mcp_list_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
                     });
             }
 
+            let is_exposed = state.is_tunnel_running() && state.public_url.is_some();
+
             if !active_list.is_empty() {
                 ui.label(
                     RichText::new(format!("ACTIVOS ({})", active_list.len()))
@@ -120,6 +122,7 @@ fn render_mcp_list_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
                     pal,
                     card_w,
                     &active_list,
+                    is_exposed,
                     state.selected_mcp_id.as_deref(),
                     &mut select_req,
                     &mut remove_req,
@@ -142,6 +145,7 @@ fn render_mcp_list_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
                     pal,
                     card_w,
                     &inactive_list,
+                    is_exposed,
                     state.selected_mcp_id.as_deref(),
                     &mut select_req,
                     &mut remove_req,
@@ -179,6 +183,7 @@ fn render_mcp_group_container(
     pal: &ThemePalette,
     card_w: f32,
     items: &[&McpProfile],
+    is_exposed: bool,
     selected_id: Option<&str>,
     select_req: &mut Option<String>,
     remove_req: &mut Option<String>,
@@ -246,6 +251,7 @@ fn render_mcp_group_container(
             pal,
             row_rect,
             p,
+            is_exposed,
             resp.clicked(),
             select_req,
             remove_req,
@@ -267,6 +273,7 @@ fn paint_mcp_row_content(
     pal: &ThemePalette,
     rect: Rect,
     p: &McpProfile,
+    is_exposed: bool,
     row_clicked: bool,
     select_req: &mut Option<String>,
     remove_req: &mut Option<String>,
@@ -274,10 +281,10 @@ fn paint_mcp_row_content(
 ) {
     let icon_col = if !p.active {
         pal.outline_variant
-    } else if p.enable_shell {
-        pal.amber_pause
-    } else {
+    } else if is_exposed {
         pal.led_green
+    } else {
+        pal.amber_pause
     };
     paint_glyph(
         ui.painter(),
@@ -321,11 +328,16 @@ fn paint_mcp_row_content(
         Vec2::new(40.0, 22.0),
     );
     let mut sw_clicked = false;
-    ui.scope_builder(egui::UiBuilder::new().max_rect(sw_rect), |ui| {
-        if toggle_switch(ui, pal, p.active, "Activar perfil MCP") {
-            sw_clicked = true;
-        }
-    });
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .id_salt(("mcp_sw", &p.id))
+            .max_rect(sw_rect),
+        |ui| {
+            if toggle_switch(ui, pal, p.active, "Activar perfil MCP") {
+                sw_clicked = true;
+            }
+        },
+    );
 
     let del_rect = Rect::from_center_size(
         Pos2::new(rect.right() - 16.0, rect.center().y),
@@ -391,6 +403,7 @@ fn render_mcp_detail_right(
         McpRightView::Overview => render_mcp_overview(state, ctx, ui, pal, &profile),
         McpRightView::ConnectGuide => render_mcp_connect_guide(state, ctx, ui, pal, &profile),
         McpRightView::Security => render_mcp_security(state, ui, pal, &profile),
+        McpRightView::FolderTree => render_mcp_folder_tree_view(state, ui, pal, &profile),
     }
 }
 
@@ -549,6 +562,26 @@ fn render_mcp_overview(
         state.mcp_right_view = McpRightView::Security;
     }
 
+    if profile.project_dir.is_some() {
+        ui.add_space(8.0);
+        let hidden_n = profile.hidden_paths.len();
+        let tree_sub = if hidden_n == 0 {
+            "Ver carpeta y ocultar archivos o subcarpetas al MCP".to_string()
+        } else {
+            format!("{hidden_n} elemento(s) oculto(s) · Gestionar visibilidad para el MCP")
+        };
+        if action_nav_card(
+            ui,
+            pal,
+            w,
+            Icon::FolderTree,
+            "Árbol de archivos",
+            &tree_sub,
+        ) {
+            state.mcp_right_view = McpRightView::FolderTree;
+        }
+    }
+
     ui.add_space(10.0);
     paint_divider(ui, pal);
     ui.add_space(10.0);
@@ -560,7 +593,7 @@ fn render_mcp_overview(
         "Link MCP (local · OAuth 2.1 / Bearer)"
     };
     let link_key = format!("mcp_link_{}", profile.id);
-    match info_link_tile_w(
+    match info_link_panel_tile_w(
         ui,
         pal,
         w,
@@ -568,11 +601,17 @@ fn render_mcp_overview(
         &endpoint_url,
         state.is_copied(&link_key),
     ) {
-        LinkTileAction::Copy => state.copy_text(ctx, &link_key, &endpoint_url),
-        LinkTileAction::Open => {
+        McpLinkTileAction::Copy => state.copy_text(ctx, &link_key, &endpoint_url),
+        McpLinkTileAction::Open => {
             let _ = open::that(&endpoint_url);
         }
-        LinkTileAction::None => {}
+        McpLinkTileAction::Panel => {
+            if !srv_running {
+                state.start_server_and_tunnel(false);
+            }
+            let _ = open::that(&panel_local_url);
+        }
+        McpLinkTileAction::None => {}
     }
 
     ui.add_space(8.0);
@@ -670,7 +709,7 @@ fn render_mcp_overview(
 
     if state.mcp_expose_menu_open {
         if let Some(anchor) = expose_anchor {
-            render_expose_provider_popup(state, ctx, pal, anchor);
+            render_expose_provider_popup(state, ui, pal, anchor, expose_clicked);
         }
     }
 }
@@ -699,6 +738,24 @@ fn render_mcp_connect_guide(
 
     ui.add_space(8.0);
     let (endpoint_url, _, _) = state.mcp_urls(profile);
+    let local_port = state
+        .running_server
+        .as_ref()
+        .map(|s| s.port)
+        .unwrap_or(state.config.port);
+    let slug_key = profile
+        .name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string();
+    let server_key = if slug_key.is_empty() {
+        "ftp-for-ai".to_string()
+    } else {
+        slug_key
+    };
 
     // Selector de cliente IA (Claude Web, ChatGPT, Gemini / CLI, Local Stdio, Tailscale)
     ui.horizontal_wrapped(|ui| {
@@ -707,7 +764,7 @@ fn render_mcp_connect_guide(
             (McpClientTab::ClaudeWeb, "Claude Web"),
             (McpClientTab::ChatGpt, "ChatGPT"),
             (McpClientTab::GeminiCli, "Gemini / CLI"),
-            (McpClientTab::LocalStdio, "Cursor / IDE"),
+            (McpClientTab::LocalStdio, "Local Stdio"),
             (McpClientTab::TailscaleSetup, "Tailscale"),
         ];
         for (tab, lbl) in tabs {
@@ -724,68 +781,198 @@ fn render_mcp_connect_guide(
         .id_salt("mcp_guide_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let (summary, steps): (&str, Vec<String>) = match state.mcp_client_tab {
-                McpClientTab::ClaudeWeb => (
-                    "Funciona con Claude Web (claude.ai) y Claude Desktop mediante Streamable HTTP + OAuth 2.1 (PKCE).",
-                    vec![
-                        "1. Abre claude.ai → Perfil → Settings → Connectors → Add custom connector.".into(),
-                        format!("2. Pon el nombre '{}' y pega el Link MCP limpio (sin token en la URL).", profile.name),
-                        "3. Deja OAuth Client ID / Secret vacíos y pulsa Add / Connect.".into(),
-                        "4. En la ventana de autorización OAuth 2.1, pega tu Token MCP una sola vez y aprueba.".into(),
-                    ],
-                ),
-                McpClientTab::ChatGpt => (
-                    "Compatible con ChatGPT Connectors (Streamable HTTP + OAuth 2.1 PKCE).",
-                    vec![
-                        "1. Abre ChatGPT → Settings → Connectors → Create / Add MCP Connector.".into(),
-                        format!("2. Pega el Link MCP: {endpoint_url}"),
-                        "3. Selecciona autenticación OAuth 2.1 (autodescubrimiento automático) y autoriza con tu Token MCP.".into(),
-                        "4. Activa el conector en un chat nuevo y envía el prompt de prueba.".into(),
-                    ],
-                ),
-                McpClientTab::GeminiCli => (
-                    "Funciona con Gemini Web / CLI y clientes MCP que aceptan cabeceras Bearer.",
-                    vec![
-                        format!("1. Configura la URL remota del servidor MCP: {endpoint_url}"),
-                        "2. Añade la cabecera HTTP: Authorization: Bearer <Token MCP> (o usa OAuth 2.1 si el cliente lo solicita).".into(),
-                        "3. Verifica la conexión ejecutando la herramienta get_current_project.".into(),
-                    ],
-                ),
-                McpClientTab::LocalStdio => (
-                    "Para Cursor, Windsurf o Claude Desktop usando Streamable HTTP local o remoto.",
-                    vec![
-                        format!("1. Agrega el servidor remoto con url: \"{endpoint_url}\""),
-                        "2. En headers incluye \"Authorization\": \"Bearer <Token MCP>\".".into(),
-                        "3. Recarga las herramientas MCP del editor y prueba list_directory.".into(),
-                    ],
-                ),
-                McpClientTab::TailscaleSetup => (
-                    "Recomendado para tener una URL HTTPS permanente (*.ts.net) sin cambios ni advertencias.",
-                    vec![
-                        "1. Instala Tailscale y activa Funnel en tu cuenta gratuita.".into(),
-                        "2. Pulsa 'Exponer a red' y elige Tailscale Funnel.".into(),
-                        "3. Tu Link MCP cambiará automáticamente a https://<tu-pc>.ts.net/mcp/... manteniendo el mismo UUID y Token.".into(),
-                    ],
-                ),
-            };
-
-            egui::Frame::new()
-                .fill(pal.surface_elevated)
-                .stroke(Stroke::new(1.0, pal.outline))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new(summary).size(11.5).color(pal.on_surface_muted));
-                });
-
-            ui.add_space(10.0);
-            for step in steps {
-                ui.label(RichText::new(step).size(12.0).color(pal.on_surface));
-                ui.add_space(6.0);
+            match state.mcp_client_tab {
+                McpClientTab::ClaudeWeb => {
+                    guide_callout_box(
+                        ui,
+                        pal,
+                        "Funciona con Claude Web (claude.ai) y Claude Desktop mediante Custom Connectors sobre Streamable HTTP.",
+                    );
+                    ui.add_space(10.0);
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "1.",
+                        "Abre claude.ai → perfil → Settings → Connectors → Add custom connector.",
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "2.",
+                        &format!(
+                            "Pon el nombre '{}' y pega tu Link MCP limpio en Remote MCP Server URL.",
+                            profile.name
+                        ),
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "3.",
+                        "Deja OAuth Client ID / Secret vacíos y pulsa Add / Connect. En la ventana OAuth 2.1 aprueba con tu Token MCP.",
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "4.",
+                        &format!(
+                            "Abre un chat nuevo, asegúrate de que '{}' esté activo en el menú de herramientas y envía el prompt de prueba.",
+                            profile.name
+                        ),
+                    );
+                }
+                McpClientTab::ChatGpt => {
+                    guide_callout_box(
+                        ui,
+                        pal,
+                        "Funciona con ChatGPT Web (chatgpt.com) Connectors / Apps usando OAuth 2.1 + PKCE o cabecera Bearer.",
+                    );
+                    ui.add_space(10.0);
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "1.",
+                        "Abre chatgpt.com → Settings → Apps & Connectors (activa Developer Mode en Advanced si te lo pide).",
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "2.",
+                        &format!(
+                            "Pulsa Create / Add MCP Server, nómbralo '{}' y pega el Link MCP de abajo:",
+                            profile.name
+                        ),
+                    );
+                    let url_key = format!("mcp_gpt_url_{}", profile.id);
+                    guide_code_box(
+                        state,
+                        ctx,
+                        ui,
+                        pal,
+                        "MCP Server URL",
+                        &endpoint_url,
+                        "Copiar URL",
+                        &url_key,
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "3.",
+                        "En Authentication elige OAuth (autodescubrimiento OAuth 2.1) y aprueba una vez con tu Token MCP.",
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "4.",
+                        &format!(
+                            "Activa '{}' en el chat y pruébalo con el prompt de abajo.",
+                            profile.name
+                        ),
+                    );
+                }
+                McpClientTab::GeminiCli => {
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "1.",
+                        "Gemini Web / Stitch: abre Integrations / MCP Connectors → Add MCP Server, pega el Link MCP (Streamable HTTP) y guarda.",
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "2.",
+                        "Encadenado fluido: si el cliente pide confirmación en cada llamada de escritura o shell, ajusta 'Auto-Approve Hints' en Seguridad y permisos.",
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "3.",
+                        "Gemini CLI / Antigravity: agrega este bloque a ~/.gemini/settings.json (funciona en localhost o con túnel).",
+                    );
+                    let snippet = format!(
+                        "{{\n  \"mcpServers\": {{\n    \"{server_key}\": {{\n      \"httpUrl\": \"{endpoint_url}\",\n      \"headers\": {{\n        \"Authorization\": \"Bearer <TU_TOKEN_MCP>\"\n      }}\n    }}\n  }}\n}}"
+                    );
+                    let cp_key = format!("mcp_gemini_json_{}", profile.id);
+                    guide_code_box(
+                        state,
+                        ctx,
+                        ui,
+                        pal,
+                        "~/.gemini/settings.json snippet",
+                        &snippet,
+                        "Copiar JSON",
+                        &cp_key,
+                    );
+                }
+                McpClientTab::LocalStdio => {
+                    let local_url = format!("http://127.0.0.1:{local_port}{}", profile.endpoint_path());
+                    guide_callout_box(
+                        ui,
+                        pal,
+                        "Configuración local directa para Claude Desktop, Cursor, Windsurf y VS Code. Conecta directo a 127.0.0.1 sin pasar por internet y respeta Folder Jail y los archivos ocultos.",
+                    );
+                    ui.add_space(10.0);
+                    let snippet = format!(
+                        "{{\n  \"mcpServers\": {{\n    \"{server_key}\": {{\n      \"url\": \"{local_url}\",\n      \"headers\": {{\n        \"Authorization\": \"Bearer <TU_TOKEN_MCP>\"\n      }}\n    }}\n  }}\n}}"
+                    );
+                    let cp_key = format!("mcp_local_json_{}", profile.id);
+                    guide_code_box(
+                        state,
+                        ctx,
+                        ui,
+                        pal,
+                        "claude_desktop_config.json / mcp.json",
+                        &snippet,
+                        "Copiar JSON",
+                        &cp_key,
+                    );
+                }
+                McpClientTab::TailscaleSetup => {
+                    guide_callout_box(
+                        ui,
+                        pal,
+                        "¿Por qué Tailscale Funnel? Las IAs web requieren una dirección https://. Tailscale Funnel le da a tu PC una URL HTTPS permanente (plan personal gratuito, sobrevive reinicios y sin bloqueos).",
+                    );
+                    ui.add_space(10.0);
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "1.",
+                        "Instala Tailscale desde tailscale.com/download e inicia sesión (Google, GitHub o Microsoft).",
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "2.",
+                        "Abre login.tailscale.com/admin/dns y activa MagicDNS y HTTPS Certificates.",
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "3.",
+                        "Ejecuta esto una sola vez en tu terminal (abre el enlace que muestre Tailscale si pide habilitar Funnel):",
+                    );
+                    let cmd = format!("tailscale funnel --bg {local_port}");
+                    let cp_key = format!("mcp_ts_cmd_{}", profile.id);
+                    guide_code_box(
+                        state,
+                        ctx,
+                        ui,
+                        pal,
+                        "Terminal",
+                        &cmd,
+                        "Copiar",
+                        &cp_key,
+                    );
+                    guide_step_row(
+                        ui,
+                        pal,
+                        "4.",
+                        "Pulsa 'Exponer a red' → Tailscale Funnel en la vista del perfil. Tu URL permanente https://<pc>.<tailnet>.ts.net/mcp/... aparecerá automáticamente.",
+                    );
+                }
             }
 
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             let test_prompt =
                 "Lista los archivos en mi carpeta de proyecto activa y resume qué hace este proyecto.";
             egui::Frame::new()
@@ -795,17 +982,18 @@ fn render_mcp_connect_guide(
                 .inner_margin(Margin::same(10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new("Primer prompt de prueba:")
-                            .font(semibold(11.5))
-                            .color(pal.accent_on_soft),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(format!("“{test_prompt}”"))
-                            .size(11.5)
-                            .color(pal.on_surface),
-                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new("Primer prompt de prueba:")
+                                .font(semibold(11.5))
+                                .color(pal.accent_on_soft),
+                        );
+                        ui.label(
+                            RichText::new(format!("“{test_prompt}”"))
+                                .size(11.5)
+                                .color(pal.on_surface),
+                        );
+                    });
                     ui.add_space(8.0);
                     let cp_key = format!("mcp_prompt_{}", profile.id);
                     let copied = state.is_copied(&cp_key);
@@ -824,6 +1012,78 @@ fn render_mcp_connect_guide(
                     }
                 });
         });
+}
+
+fn guide_callout_box(ui: &mut egui::Ui, pal: &ThemePalette, text: &str) {
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(text).size(11.5).color(pal.on_surface_muted));
+        });
+}
+
+fn guide_step_row(ui: &mut egui::Ui, pal: &ThemePalette, num: &str, text: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(
+            RichText::new(num)
+                .font(semibold(12.0))
+                .color(pal.accent_on_soft),
+        );
+        ui.label(RichText::new(text).size(11.8).color(pal.on_surface));
+    });
+    ui.add_space(6.0);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn guide_code_box(
+    state: &mut AppState,
+    ctx: &egui::Context,
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    header: &str,
+    code: &str,
+    copy_label: &str,
+    copy_key: &str,
+) {
+    let copied = state.is_copied(copy_key);
+    egui::Frame::new()
+        .fill(pal.surface)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(header)
+                        .size(10.5)
+                        .color(pal.on_surface_muted),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if small_secondary_btn(
+                        ui,
+                        pal,
+                        if copied { "Copiado" } else { copy_label },
+                        94.0,
+                        24.0,
+                    ) {
+                        state.copy_text(ctx, copy_key, code);
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(code)
+                    .font(FontId::monospace(11.0))
+                    .color(pal.accent_on_soft),
+            );
+        });
+    ui.add_space(8.0);
 }
 
 fn render_mcp_security(
@@ -860,53 +1120,65 @@ fn render_mcp_security(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let w = ui.available_width();
-            let gap = 6.0;
+            let gap = 10.0;
+            let card_h = 86.0;
             let card_w = ((w - gap * 2.0) / 3.0).floor().max(80.0);
+            let last_w = (w - (card_w + gap) * 2.0).max(80.0);
 
             let is_ro = next.read_only && !next.enable_shell && !next.skip_jail;
             let is_jailed = !next.read_only && next.enable_shell && !next.skip_jail;
             let is_full = !next.read_only && next.enable_shell && next.skip_jail;
 
-            ui.horizontal(|ui| {
-                if security_preset_card(
-                    ui,
-                    pal,
-                    card_w,
-                    "Safe Read-Only",
-                    "Solo lectura y búsqueda. Sin escrituras ni shell.",
-                    is_ro,
-                    false,
-                ) {
-                    next.apply_preset_safe_readonly();
-                    mutated = true;
-                }
-                ui.add_space(gap);
-                if security_preset_card(
-                    ui,
-                    pal,
-                    card_w,
-                    "Jailed Coding",
-                    "Edita y ejecuta tests solo dentro de la carpeta.",
-                    is_jailed,
-                    true,
-                ) {
-                    next.apply_preset_jailed_coding();
-                    mutated = true;
-                }
-                ui.add_space(gap);
-                if security_preset_card(
-                    ui,
-                    pal,
-                    card_w,
-                    "Full PC Mode",
-                    "Rutas sin restricción + shell en toda la PC.",
-                    is_full,
-                    false,
-                ) {
-                    next.apply_preset_full_pc();
-                    mutated = true;
-                }
-            });
+            let (row_r, _) = ui.allocate_exact_size(Vec2::new(w, card_h), Sense::hover());
+            let r0 = Rect::from_min_size(row_r.min, Vec2::new(card_w, card_h));
+            let r1 = Rect::from_min_size(
+                Pos2::new(row_r.left() + card_w + gap, row_r.top()),
+                Vec2::new(card_w, card_h),
+            );
+            let r2 = Rect::from_min_size(
+                Pos2::new(row_r.left() + (card_w + gap) * 2.0, row_r.top()),
+                Vec2::new(last_w, card_h),
+            );
+
+            if security_preset_card(
+                ui,
+                pal,
+                r0,
+                "preset_ro",
+                "Safe Read-Only",
+                "Solo lectura y búsqueda. Sin escrituras ni shell.",
+                is_ro,
+                pal.led_green,
+            ) {
+                next.apply_preset_safe_readonly();
+                mutated = true;
+            }
+            if security_preset_card(
+                ui,
+                pal,
+                r1,
+                "preset_jailed",
+                "Jailed Coding",
+                "Edita y ejecuta tests solo dentro de la carpeta.",
+                is_jailed,
+                pal.amber_pause,
+            ) {
+                next.apply_preset_jailed_coding();
+                mutated = true;
+            }
+            if security_preset_card(
+                ui,
+                pal,
+                r2,
+                "preset_full",
+                "Full PC Mode",
+                "Rutas sin restricción + shell en toda la PC.",
+                is_full,
+                pal.red_disconnect,
+            ) {
+                next.apply_preset_full_pc();
+                mutated = true;
+            }
 
             ui.add_space(12.0);
             if setting_toggle_row(
@@ -960,7 +1232,7 @@ fn render_mcp_security(
             if setting_toggle_row(
                 ui,
                 pal,
-                "Activar al iniciar SharedAI",
+                concat!("Activar al iniciar ", crate::app_name!()),
                 "Mantiene este perfil MCP activo automáticamente al abrir la app",
                 next.auto_start,
             ) {
@@ -985,53 +1257,358 @@ fn render_mcp_security(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn security_preset_card(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
-    w: f32,
+    r: Rect,
+    id_salt: &str,
     title: &str,
     desc: &str,
     active: bool,
-    amber_highlight: bool,
+    accent_color: Color32,
 ) -> bool {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 82.0), Sense::click());
+    let resp = ui.interact(r, ui.scope_id().with(id_salt), Sense::click());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let border_col = if active {
-        if amber_highlight {
-            pal.amber_pause
-        } else {
-            pal.accent_border
-        }
+        accent_color
     } else if resp.hovered() {
-        pal.accent_border
+        accent_color.gamma_multiply(0.65)
     } else {
         pal.outline
     };
     let bg = if active {
-        pal.surface_elevated
+        accent_color.gamma_multiply(0.14)
     } else {
         pal.surface
     };
     ui.painter()
         .rect(r, CornerRadius::same(8), bg, Stroke::new(1.0, border_col), StrokeKind::Inside);
 
-    ui.scope_builder(
+    let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(r.shrink(8.0))
+            .max_rect(r.shrink(9.0))
             .layout(Layout::top_down(Align::Min)),
-        |ui| {
-            ui.label(
-                RichText::new(title)
-                    .font(semibold(11.5))
-                    .color(pal.on_surface),
-            );
-            ui.add_space(3.0);
-            ui.label(RichText::new(desc).size(10.0).color(pal.on_surface_muted));
-        },
     );
+    child.set_clip_rect(r.shrink(4.0));
+    child.label(
+        RichText::new(title)
+            .font(semibold(11.5))
+            .color(if active { accent_color } else { pal.on_surface }),
+    );
+    child.add_space(3.0);
+    child.label(RichText::new(desc).size(10.0).color(pal.on_surface_muted));
+
     resp.clicked()
+}
+
+fn render_mcp_folder_tree_view(
+    state: &mut AppState,
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    profile: &McpProfile,
+) {
+    let hidden_n = profile.hidden_paths.len();
+    let badge_lbl = if hidden_n == 0 {
+        "Todo visible".to_string()
+    } else {
+        format!("{hidden_n} oculto(s)")
+    };
+    if render_back_header(ui, pal, "Árbol de archivos", |ui| {
+        paint_status_badge(ui, &badge_lbl, hidden_n == 0, pal);
+    }) {
+        state.mcp_right_view = McpRightView::Overview;
+        return;
+    }
+
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(
+            "Pulsa el icono de ojo para ocultar o mostrar carpetas y archivos al MCP (sincronizado en tiempo real con el panel web).",
+        )
+        .size(11.5)
+        .color(pal.on_surface_muted),
+    );
+    ui.add_space(8.0);
+
+    let Some(ref root_dir) = profile.project_dir else {
+        ui.label(
+            RichText::new("Este perfil no tiene una carpeta asignada.")
+                .size(12.0)
+                .color(pal.on_surface_muted),
+        );
+        return;
+    };
+
+    render_mcp_folder_tree(state, ui, pal, profile, root_dir);
+}
+
+fn render_mcp_folder_tree(
+    state: &mut AppState,
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    profile: &McpProfile,
+    root_dir: &std::path::Path,
+) {
+    let mut toggle_expand: Option<String> = None;
+    let mut toggle_hidden: Option<String> = None;
+    let expanded_set = state
+        .mcp_expanded_dirs
+        .get(&profile.id)
+        .cloned()
+        .unwrap_or_default();
+
+    let max_tree_h = (ui.available_height() - 48.0).max(160.0);
+    let root_name = root_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| root_dir.display().to_string());
+
+    let mut rows: Vec<(String, String, bool, usize, bool)> = Vec::new();
+    collect_mcp_tree_rows(root_dir, "", 0, &expanded_set, &mut rows, 300);
+
+    egui::Frame::new()
+        .fill(pal.surface)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width((ui.available_width()).max(180.0));
+            ui.horizontal(|ui| {
+                let icon_r = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover()).0;
+                paint_glyph(ui.painter(), icon_r.center(), Icon::FolderOpen, 14.0, pal.accent);
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!("{root_name}/"))
+                        .font(FontId::monospace(11.5))
+                        .color(pal.on_surface),
+                );
+                if !profile.hidden_paths.is_empty() {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{} oculto(s)", profile.hidden_paths.len()))
+                                .size(10.0)
+                                .color(pal.on_surface_muted),
+                        );
+                    });
+                }
+            });
+            ui.add_space(4.0);
+
+            egui::ScrollArea::vertical()
+                .id_salt(("mcp_tree_scroll", &profile.id))
+                .max_height(max_tree_h)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    if rows.is_empty() {
+                        ui.label(
+                            RichText::new("Carpeta vacía o sin acceso.")
+                                .size(11.0)
+                                .color(pal.on_surface_muted),
+                        );
+                    }
+                    for (rel_posix, name, is_dir, depth, is_expanded) in rows {
+                        let is_hidden = profile.is_path_hidden(&rel_posix);
+                        let row_w = ui.available_width();
+                        let row_h = 22.0;
+                        let (row_r, _) =
+                            ui.allocate_exact_size(Vec2::new(row_w, row_h), Sense::hover());
+
+                        let indent = (depth as f32) * 14.0;
+                        let mut x = row_r.left() + 4.0 + indent;
+
+                        // Subtle tree guide line
+                        if depth > 0 {
+                            let gx = row_r.left() + 4.0 + ((depth - 1) as f32) * 14.0 + 7.0;
+                            ui.painter().line_segment(
+                                [Pos2::new(gx, row_r.top()), Pos2::new(gx, row_r.bottom())],
+                                Stroke::new(1.0, pal.outline),
+                            );
+                            ui.painter().line_segment(
+                                [Pos2::new(gx, row_r.center().y), Pos2::new(x - 2.0, row_r.center().y)],
+                                Stroke::new(1.0, pal.outline),
+                            );
+                        }
+
+                        if is_dir {
+                            let chev_r = Rect::from_center_size(
+                                Pos2::new(x + 6.0, row_r.center().y),
+                                Vec2::splat(16.0),
+                            );
+                            let chev_resp = ui.interact(
+                                chev_r,
+                                ui.scope_id().with(("mcp_chev", &profile.id, &rel_posix)),
+                                Sense::click(),
+                            );
+                            if chev_resp.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            paint_glyph(
+                                ui.painter(),
+                                chev_r.center(),
+                                if is_expanded {
+                                    Icon::ChevronDown
+                                } else {
+                                    Icon::ChevronRight
+                                },
+                                12.0,
+                                pal.on_surface_muted,
+                            );
+                            if chev_resp.clicked() {
+                                toggle_expand = Some(rel_posix.clone());
+                            }
+                        }
+                        x += 16.0;
+
+                        let icon_col = if is_hidden {
+                            pal.on_surface_muted.gamma_multiply(0.55)
+                        } else if is_dir {
+                            pal.accent
+                        } else {
+                            pal.on_surface_muted
+                        };
+                        let icon_glyph = if is_dir {
+                            if is_expanded {
+                                Icon::FolderOpen
+                            } else {
+                                Icon::Folder
+                            }
+                        } else {
+                            Icon::File
+                        };
+                        paint_glyph(
+                            ui.painter(),
+                            Pos2::new(x + 7.0, row_r.center().y),
+                            icon_glyph,
+                            13.0,
+                            icon_col,
+                        );
+                        x += 18.0;
+
+                        let eye_r = Rect::from_center_size(
+                            Pos2::new(row_r.right() - 12.0, row_r.center().y),
+                            Vec2::splat(20.0),
+                        );
+                        let eye_resp = ui.interact(
+                            eye_r,
+                            ui.scope_id().with(("mcp_eye", &profile.id, &rel_posix)),
+                            Sense::click(),
+                        );
+                        if eye_resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            ui.painter()
+                                .rect_filled(eye_r, CornerRadius::same(4), pal.surface_elevated);
+                        }
+                        let (eye_icon, eye_col, eye_tip) = if is_hidden {
+                            (Icon::EyeOff, pal.red_disconnect, "Oculto para el MCP (clic para mostrar)")
+                        } else {
+                            (Icon::Eye, pal.led_green, "Visible para el MCP (clic para ocultar)")
+                        };
+                        paint_glyph(ui.painter(), eye_r.center(), eye_icon, 13.0, eye_col);
+                        if eye_resp.on_hover_text(eye_tip).clicked() {
+                            toggle_hidden = Some(rel_posix.clone());
+                        }
+
+                        let label_max_w = (eye_r.left() - x - 6.0).max(20.0);
+                        let display_name = if is_dir { format!("{name}/") } else { name };
+                        let text_col = if is_hidden {
+                            pal.on_surface_muted.gamma_multiply(0.55)
+                        } else {
+                            pal.on_surface
+                        };
+                        let trunc = truncate_text_to_width(
+                            ui.painter(),
+                            &display_name,
+                            FontId::monospace(11.0),
+                            label_max_w,
+                        );
+                        let galley = ui.painter().layout_no_wrap(
+                            trunc,
+                            FontId::monospace(11.0),
+                            text_col,
+                        );
+                        let text_pos = Pos2::new(x, row_r.center().y - galley.size().y * 0.5);
+                        let text_w = galley.size().x;
+                        let text_mid_y = row_r.center().y;
+                        ui.painter().galley(text_pos, galley, text_col);
+                        if is_hidden {
+                            ui.painter().line_segment(
+                                [Pos2::new(x, text_mid_y), Pos2::new(x + text_w, text_mid_y)],
+                                Stroke::new(1.0, text_col),
+                            );
+                        }
+                    }
+                });
+        });
+
+    if let Some(rel) = toggle_expand {
+        let entry = state.mcp_expanded_dirs.entry(profile.id.clone()).or_default();
+        if !entry.remove(&rel) {
+            entry.insert(rel);
+        }
+    }
+    if let Some(rel) = toggle_hidden {
+        if let Ok(mut guard) = state.mcp_profiles.write() {
+            if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+                let norm = rel.trim_matches('/').replace('\\', "/");
+                if !p.hidden_paths.remove(&norm) {
+                    p.hidden_paths.insert(norm);
+                }
+            }
+        }
+        state.save_mcp_now();
+    }
+}
+
+fn collect_mcp_tree_rows(
+    dir: &std::path::Path,
+    rel_prefix: &str,
+    depth: usize,
+    expanded: &std::collections::HashSet<String>,
+    out: &mut Vec<(String, String, bool, usize, bool)>,
+    limit: usize,
+) {
+    if out.len() >= limit || depth > 5 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = rd
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n != ".git" && n != "node_modules" && n != "target"
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        let ad = a.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let bd = b.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        bd.cmp(&ad).then_with(|| {
+            a.file_name()
+                .to_ascii_lowercase()
+                .cmp(&b.file_name().to_ascii_lowercase())
+        })
+    });
+    for entry in entries {
+        if out.len() >= limit {
+            break;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let rel = if rel_prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel_prefix}/{name}")
+        };
+        let is_exp = is_dir && expanded.contains(&rel);
+        out.push((rel.clone(), name, is_dir, depth, is_exp));
+        if is_exp {
+            collect_mcp_tree_rows(&entry.path(), &rel, depth + 1, expanded, out, limit);
+        }
+    }
 }
 
 fn client_tab_pill(ui: &mut egui::Ui, pal: &ThemePalette, label: &str, active: bool) -> bool {
@@ -1290,101 +1867,158 @@ fn render_back_header(
 
 fn render_expose_provider_popup(
     state: &mut AppState,
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     pal: &ThemePalette,
-    anchor: Rect,
+    anchor_r: Rect,
+    just_toggled: bool,
 ) {
-    let menu_w = anchor.width().clamp(260.0, 360.0);
-    let row_h = 34.0;
-    let list_h = (TunnelProvider::ALL.len() as f32 * (row_h + 4.0)).min(260.0);
-    let menu_h = list_h + 40.0;
-    let menu_pos = Pos2::new(
-        (anchor.right() - menu_w).max(12.0),
-        (anchor.top() - menu_h - 6.0).max(12.0),
-    );
+    let menu_w = anchor_r.width().max(260.0);
+    let row_h = 44.0;
+    let max_list_h = 280.0_f32;
+    let list_h = (TunnelProvider::ALL.len() as f32 * (row_h + 4.0)).min(max_list_h);
+    let est_h = 34.0 + list_h + 16.0;
+    let win_r = ui.ctx().content_rect();
+    let pos_x = anchor_r
+        .left()
+        .clamp(win_r.left() + 8.0, (win_r.right() - menu_w - 8.0).max(8.0));
+    let pos_y = (anchor_r.top() - est_h - 6.0).max(win_r.top() + 48.0);
 
     let mut chosen: Option<(TunnelProvider, bool)> = None;
-    let area_resp = egui::Area::new(egui::Id::unique("mcp_expose_provider_menu"))
+    let mut area_rect = Rect::NOTHING;
+
+    egui::Area::new(egui::Id::unique("mcp_expose_provider_menu"))
         .order(egui::Order::Foreground)
-        .fixed_pos(menu_pos)
-        .show(ctx, |ui| {
-            egui::Frame::new()
+        .fixed_pos(Pos2::new(pos_x, pos_y))
+        .show(ui.ctx(), |ui| {
+            let frame_resp = egui::Frame::new()
                 .fill(pal.surface_card)
-                .stroke(Stroke::new(1.0, pal.outline))
+                .stroke(Stroke::new(1.0, pal.outline_variant))
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(Margin::same(10))
+                .shadow(egui::Shadow {
+                    offset: [0, 6],
+                    blur: 18,
+                    spread: 0,
+                    color: Color32::from_black_alpha(if pal.is_dark { 140 } else { 55 }),
+                })
                 .show(ui, |ui| {
-                    ui.set_width(menu_w - 20.0);
+                    ui.set_width((menu_w - 22.0).max(200.0));
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     ui.label(
-                        RichText::new("Elegir túnel para exponer MCP")
+                        RichText::new("Seleccionar proveedor de túnel")
                             .font(semibold(12.0))
-                            .color(pal.on_surface),
+                            .color(pal.on_surface_muted),
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
                     egui::ScrollArea::vertical()
                         .id_salt("mcp_expose_scroll")
-                        .max_height(list_h)
+                        .max_height(max_list_h)
+                        .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 4.0;
-                            let rw = ui.available_width();
+                            let item_w = ui.available_width();
                             for provider in TunnelProvider::ALL {
                                 let installed = state
                                     .installed_cache
                                     .get(&provider)
                                     .copied()
                                     .unwrap_or(false);
-                                let (r, resp) =
-                                    ui.allocate_exact_size(Vec2::new(rw, row_h), Sense::click());
+                                let selected = state.selected_provider == provider;
+                                let (r, resp) = ui
+                                    .allocate_exact_size(Vec2::new(item_w, row_h), Sense::click());
                                 if resp.hovered() {
                                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    ui.painter().rect_filled(
-                                        r,
-                                        CornerRadius::same(7),
-                                        pal.surface_elevated,
-                                    );
                                 }
+                                let bg = if resp.hovered() {
+                                    pal.surface_elevated
+                                } else if selected {
+                                    pal.accent_card_bg
+                                } else {
+                                    Color32::TRANSPARENT
+                                };
+                                let stroke = if selected {
+                                    Stroke::new(1.0, pal.accent_border)
+                                } else {
+                                    Stroke::NONE
+                                };
+                                ui.painter().rect(
+                                    r,
+                                    CornerRadius::same(8),
+                                    bg,
+                                    stroke,
+                                    StrokeKind::Inside,
+                                );
+
                                 paint_provider_logo(
                                     ui,
-                                    Pos2::new(r.left() + 14.0, r.center().y),
-                                    16.0,
+                                    Pos2::new(r.left() + 18.0, r.center().y),
+                                    18.0,
                                     provider,
                                     if installed {
                                         pal.accent
                                     } else {
-                                        pal.on_surface_muted
+                                        pal.outline_variant
                                     },
                                 );
-                                ui.painter().text(
-                                    Pos2::new(r.left() + 30.0, r.center().y),
-                                    egui::Align2::LEFT_CENTER,
+
+                                let max_tw = (item_w - 92.0).max(80.0);
+                                let t_trunc = truncate_text_to_width(
+                                    ui.painter(),
                                     provider.label(),
-                                    FontId::proportional(12.0),
+                                    semibold(12.5),
+                                    max_tw,
+                                );
+                                let s_trunc = truncate_text_to_width(
+                                    ui.painter(),
+                                    provider.subtitle(),
+                                    FontId::proportional(10.5),
+                                    max_tw,
+                                );
+                                paint_two_line_centered(
+                                    ui.painter(),
+                                    r.left() + 38.0,
+                                    r.center().y,
+                                    &t_trunc,
+                                    semibold(12.5),
                                     if installed {
                                         pal.on_surface
                                     } else {
                                         pal.on_surface_muted
                                     },
+                                    &s_trunc,
+                                    FontId::proportional(10.5),
+                                    pal.on_surface_muted,
+                                    4.0,
                                 );
-                                ui.painter().circle_filled(
-                                    Pos2::new(r.right() - 10.0, r.center().y),
-                                    3.2,
-                                    if installed {
-                                        pal.led_green
-                                    } else {
-                                        pal.outline_variant
-                                    },
-                                );
+
+                                if installed {
+                                    ui.painter().circle_filled(
+                                        Pos2::new(r.right() - 14.0, r.center().y),
+                                        3.5,
+                                        pal.accent,
+                                    );
+                                } else {
+                                    ui.painter().text(
+                                        Pos2::new(r.right() - 10.0, r.center().y),
+                                        egui::Align2::RIGHT_CENTER,
+                                        "Instalar",
+                                        FontId::proportional(10.5),
+                                        pal.on_surface_muted,
+                                    );
+                                }
+
                                 if resp.clicked() {
                                     chosen = Some((provider, installed));
                                 }
                             }
                         });
                 });
+            area_rect = frame_resp.response.rect;
         });
 
     if let Some((provider, installed)) = chosen {
-        state.mcp_expose_menu_open = false;
         state.selected_provider = provider;
+        state.mcp_expose_menu_open = false;
         if installed {
             state.start_server_and_tunnel(true);
         } else {
@@ -1394,12 +2028,20 @@ fn render_expose_provider_popup(
                 provider.binary_name()
             ));
         }
-    } else if ctx.input(|i| i.pointer.primary_pressed()) {
-        if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
-            if !area_resp.response.rect.contains(pos) && !anchor.contains(pos) {
-                state.mcp_expose_menu_open = false;
-            }
-        }
+        return;
     }
-    let _ = Color32::TRANSPARENT;
+
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        state.mcp_expose_menu_open = false;
+        return;
+    }
+
+    if !just_toggled
+        && ui.input(|i| i.pointer.any_click())
+        && ui
+            .input(|i| i.pointer.interact_pos())
+            .is_some_and(|p| !area_rect.contains(p) && !anchor_r.contains(p))
+    {
+        state.mcp_expose_menu_open = false;
+    }
 }

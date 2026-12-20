@@ -9,6 +9,32 @@ static SVG_PINGGY: &[u8] = include_bytes!("../../assets/providers/pinggy.svg");
 static SVG_LOCALHOST_RUN: &[u8] = include_bytes!("../../assets/providers/localhost_run.svg");
 static SVG_SERVEO: &[u8] = include_bytes!("../../assets/providers/serveo.svg");
 static SVG_LOCALTUNNEL: &[u8] = include_bytes!("../../assets/providers/localtunnel.svg");
+static SVG_BOOK_PLUG: &[u8] = include_bytes!("../../assets/icons/book_plug.svg");
+static SVG_BOOK_BOOKMARK: &[u8] = include_bytes!("../../assets/icons/book_bookmark.svg");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CustomIcon {
+    BookPlug,
+    BookBookmark,
+}
+
+pub fn paint_custom_icon(
+    ui: &egui::Ui,
+    center: Pos2,
+    size: f32,
+    icon: CustomIcon,
+    tint: Color32,
+) {
+    let (uri, bytes): (&'static str, &'static [u8]) = match icon {
+        CustomIcon::BookPlug => ("bytes://custom_book_plug.svg", SVG_BOOK_PLUG),
+        CustomIcon::BookBookmark => ("bytes://custom_book_bookmark.svg", SVG_BOOK_BOOKMARK),
+    };
+    let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(size));
+    egui::Image::from_bytes(uri, bytes)
+        .fit_to_exact_size(egui::Vec2::splat(size))
+        .tint(tint)
+        .paint_at(ui, rect);
+}
 
 pub fn paint_provider_logo(
     ui: &egui::Ui,

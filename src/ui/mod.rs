@@ -32,8 +32,8 @@ use egui::{Pos2, ViewportBuilder, ViewportCommand, ViewportId};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const APP_TITLE: &str = "FTP for AI";
-const TRAY_WIN_TITLE: &str = "FTP for AI - Tray";
+const APP_TITLE: &str = crate::config::APP_NAME;
+const TRAY_WIN_TITLE: &str = concat!(crate::app_name!(), " - Tray");
 
 #[cfg(windows)]
 fn setup_windows_tray(
@@ -151,7 +151,7 @@ pub fn run_app(
     let mut native_options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title(APP_TITLE)
-            .with_inner_size([920.0, 560.0])
+            .with_inner_size([920.0, 620.0])
             .with_decorations(false)
             .with_resizable(false)
             .with_transparent(false)

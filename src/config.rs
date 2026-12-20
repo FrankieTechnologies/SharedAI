@@ -1,6 +1,17 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Nombre único de la aplicación. Cambiarlo aquí actualiza títulos de ventana,
+/// bandeja del sistema, panel web y el nombre por defecto al conectar el MCP.
+#[macro_export]
+macro_rules! app_name {
+    () => {
+        "FTP for AI"
+    };
+}
+
+pub const APP_NAME: &str = app_name!();
+
 pub const DEFAULT_IGNORED_DIRS: &[&str] = &[
     ".git",
     "node_modules",

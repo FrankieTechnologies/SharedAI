@@ -1,3 +1,4 @@
+use crate::core::shares::SharedFolder;
 use crate::core::tunnel::TunnelProvider;
 use crate::ui::icons::{
     paint_glyph, paint_provider_logo, paint_two_line_centered, semibold, Icon,
@@ -10,7 +11,8 @@ use crate::ui::widgets::{
     toggle_switch, truncate_text_to_width, LinkTileAction,
 };
 use egui::{
-    Align, CornerRadius, FontId, Layout, Margin, Pos2, RichText, Sense, Stroke, StrokeKind, Vec2,
+    Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
+    StrokeKind, Vec2,
 };
 use std::path::PathBuf;
 
@@ -561,25 +563,115 @@ fn render_right_panel(
         ui.label(RichText::new(err).size(12.0).color(pal.red_disconnect));
     }
 
-    // Mostrar enlaces del shared seleccionado (o primero) cuando el servidor está activo
+    // Mostrar selector de compartido activo + enlaces cuando el servidor está activo
     if srv_running {
-        let active_share = {
+        let (active_shares, active_share) = {
             let guard = state.shares.read().unwrap_or_else(|e| e.into_inner());
+            let actives: Vec<SharedFolder> =
+                guard.iter().filter(|s| s.active).cloned().collect();
             let sel = state
                 .selected_share_id
                 .as_deref()
-                .and_then(|id| guard.iter().find(|s| s.id == id))
-                .or_else(|| guard.first());
-            sel.cloned()
+                .and_then(|id| actives.iter().find(|s| s.id == id))
+                .or_else(|| actives.first())
+                .cloned()
+                .or_else(|| guard.first().cloned());
+            (actives, sel)
         };
 
         if let Some(sh) = active_share {
-            ui.add_space(12.0);
+            ui.add_space(10.0);
             paint_divider(ui, pal);
             ui.add_space(10.0);
 
-            let (arch_url, web_url, is_public) = state.share_urls(&sh, None, None);
             let w = ui.available_width();
+            let (card_r, card_resp) = ui.allocate_exact_size(Vec2::new(w, 48.0), Sense::click());
+            if card_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let card_bg = if card_resp.hovered() || state.tunnel_share_picker_open {
+                pal.surface
+            } else {
+                pal.surface_elevated
+            };
+            let card_stroke = if state.tunnel_share_picker_open || card_resp.hovered() {
+                pal.accent_border
+            } else {
+                pal.outline
+            };
+            ui.painter().rect(
+                card_r,
+                CornerRadius::same(8),
+                card_bg,
+                Stroke::new(1.0, card_stroke),
+                StrokeKind::Inside,
+            );
+            let icon_bg = Rect::from_center_size(
+                Pos2::new(card_r.left() + 24.0, card_r.center().y),
+                Vec2::splat(30.0),
+            );
+            ui.painter()
+                .rect_filled(icon_bg, CornerRadius::same(8), pal.accent_soft);
+            paint_glyph(
+                ui.painter(),
+                icon_bg.center(),
+                Icon::FolderOpen,
+                16.0,
+                pal.accent_on_soft,
+            );
+            let mode_tag = if sh.allow_downloads { "DL" } else { "RO" };
+            let sub = format!("{mode_tag} · {} req", sh.req_count);
+            let max_t = (w - 84.0).max(80.0);
+            let t_trunc =
+                truncate_text_to_width(ui.painter(), &sh.session_name, semibold(13.0), max_t);
+            let s_trunc =
+                truncate_text_to_width(ui.painter(), &sub, FontId::proportional(10.5), max_t);
+            paint_two_line_centered(
+                ui.painter(),
+                card_r.left() + 48.0,
+                card_r.center().y,
+                &t_trunc,
+                semibold(13.0),
+                pal.on_surface,
+                &s_trunc,
+                FontId::proportional(10.5),
+                pal.on_surface_muted,
+                3.0,
+            );
+            paint_glyph(
+                ui.painter(),
+                Pos2::new(card_r.right() - 16.0, card_r.center().y),
+                if state.tunnel_share_picker_open {
+                    Icon::ChevronUp
+                } else {
+                    Icon::ChevronDown
+                },
+                15.0,
+                if card_resp.hovered() || state.tunnel_share_picker_open {
+                    pal.accent_on_soft
+                } else {
+                    pal.on_surface_muted
+                },
+            );
+            let picker_just_toggled = card_resp.clicked();
+            if picker_just_toggled {
+                state.tunnel_share_picker_open = !state.tunnel_share_picker_open;
+            }
+            if state.tunnel_share_picker_open {
+                render_active_share_picker_popover(
+                    state,
+                    ui,
+                    pal,
+                    card_r,
+                    &active_shares,
+                    &sh.id,
+                    picker_just_toggled,
+                );
+            }
+
+            ui.add_space(8.0);
+
+            let (arch_url, web_url, is_public) = state.share_urls(&sh, None, None);
             let web_label = if is_public {
                 format!("Vista web '{}' (público)", sh.session_name)
             } else {
@@ -665,4 +757,155 @@ fn render_right_panel(
             }
         }
     });
+}
+
+fn render_active_share_picker_popover(
+    state: &mut AppState,
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    anchor_r: Rect,
+    active_shares: &[SharedFolder],
+    current_id: &str,
+    just_toggled: bool,
+) {
+    let menu_w = anchor_r.width().max(220.0);
+    let row_h = 44.0;
+    let max_list_h = 240.0_f32;
+    let win_r = ui.ctx().content_rect();
+    let pos_x = anchor_r
+        .left()
+        .clamp(win_r.left() + 8.0, (win_r.right() - menu_w - 8.0).max(8.0));
+    let pos_y = (anchor_r.bottom() + 4.0).min((win_r.bottom() - 120.0).max(40.0));
+
+    let mut chosen_id: Option<String> = None;
+    let mut area_rect = Rect::NOTHING;
+
+    egui::Area::new(egui::Id::unique("tunnel_active_share_picker"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(Pos2::new(pos_x, pos_y))
+        .show(ui.ctx(), |ui| {
+            let frame_resp = egui::Frame::new()
+                .fill(pal.surface_card)
+                .stroke(Stroke::new(1.0, pal.outline_variant))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(8))
+                .shadow(egui::Shadow {
+                    offset: [0, 6],
+                    blur: 18,
+                    spread: 0,
+                    color: Color32::from_black_alpha(if pal.is_dark { 140 } else { 55 }),
+                })
+                .show(ui, |ui| {
+                    ui.set_width((menu_w - 18.0).max(180.0));
+                    ui.label(
+                        RichText::new(format!("Compartidos activos ({})", active_shares.len()))
+                            .font(semibold(11.5))
+                            .color(pal.on_surface_muted),
+                    );
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("tunnel_share_picker_scroll")
+                        .max_height(max_list_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            let item_w = ui.available_width();
+                            for sh in active_shares {
+                                let selected = sh.id == current_id;
+                                let (r, resp) = ui
+                                    .allocate_exact_size(Vec2::new(item_w, row_h), Sense::click());
+                                if resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                let bg = if resp.hovered() {
+                                    pal.surface_elevated
+                                } else if selected {
+                                    pal.accent_card_bg
+                                } else {
+                                    Color32::TRANSPARENT
+                                };
+                                let stroke = if selected {
+                                    Stroke::new(1.0, pal.accent_border)
+                                } else {
+                                    Stroke::NONE
+                                };
+                                ui.painter().rect(
+                                    r,
+                                    CornerRadius::same(8),
+                                    bg,
+                                    stroke,
+                                    StrokeKind::Inside,
+                                );
+                                paint_glyph(
+                                    ui.painter(),
+                                    Pos2::new(r.left() + 18.0, r.center().y),
+                                    Icon::FolderOpen,
+                                    16.0,
+                                    if selected {
+                                        pal.accent_on_soft
+                                    } else {
+                                        pal.on_surface_muted
+                                    },
+                                );
+                                let mode_tag = if sh.allow_downloads { "DL" } else { "RO" };
+                                let sub = format!("{mode_tag} · {} req", sh.req_count);
+                                let max_tw = (item_w - 64.0).max(60.0);
+                                let t_tr = truncate_text_to_width(
+                                    ui.painter(),
+                                    &sh.session_name,
+                                    semibold(12.5),
+                                    max_tw,
+                                );
+                                let s_tr = truncate_text_to_width(
+                                    ui.painter(),
+                                    &sub,
+                                    FontId::proportional(10.5),
+                                    max_tw,
+                                );
+                                paint_two_line_centered(
+                                    ui.painter(),
+                                    r.left() + 36.0,
+                                    r.center().y,
+                                    &t_tr,
+                                    semibold(12.5),
+                                    pal.on_surface,
+                                    &s_tr,
+                                    FontId::proportional(10.5),
+                                    pal.on_surface_muted,
+                                    3.0,
+                                );
+                                if selected {
+                                    ui.painter().circle_filled(
+                                        Pos2::new(r.right() - 12.0, r.center().y),
+                                        3.5,
+                                        pal.accent,
+                                    );
+                                }
+                                if resp.clicked() {
+                                    chosen_id = Some(sh.id.clone());
+                                }
+                            }
+                        });
+                });
+            area_rect = frame_resp.response.rect;
+        });
+
+    if let Some(id) = chosen_id {
+        state.selected_share_id = Some(id);
+        state.refresh_selected_tree();
+        state.tunnel_share_picker_open = false;
+        return;
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        state.tunnel_share_picker_open = false;
+        return;
+    }
+    if !just_toggled
+        && ui.input(|i| i.pointer.any_click())
+        && ui
+            .input(|i| i.pointer.interact_pos())
+            .is_some_and(|p| !area_rect.contains(p) && !anchor_r.contains(p))
+    {
+        state.tunnel_share_picker_open = false;
+    }
 }

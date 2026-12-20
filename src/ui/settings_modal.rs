@@ -23,7 +23,7 @@ use egui::{
 };
 use std::sync::{Arc, Mutex};
 
-pub const OPTIONS_WIN_TITLE: &str = "Opciones de FTP for AI";
+pub const OPTIONS_WIN_TITLE: &str = concat!("Opciones de ", crate::app_name!());
 pub const OPTIONS_WIN_SIZE: [f32; 2] = [680.0, 468.0];
 
 fn section_header(ui: &mut egui::Ui, pal: &ThemePalette, title: &str) {
@@ -935,7 +935,7 @@ fn render_about_section(ui: &mut egui::Ui, pal: &ThemePalette) {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
-                RichText::new("FTP for AI")
+                RichText::new(crate::config::APP_NAME)
                     .font(semibold(16.0))
                     .color(pal.on_surface),
             );

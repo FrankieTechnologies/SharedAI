@@ -39,6 +39,7 @@ pub enum McpRightView {
     Overview,
     ConnectGuide,
     Security,
+    FolderTree,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,10 +77,9 @@ pub enum LogSource {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LogFilter {
-    All,
-    Server,
-    Tunnel,
+pub enum LogCategory {
+    Shared,
+    Mcp,
 }
 
 #[derive(Clone, Debug)]
@@ -101,14 +101,6 @@ pub enum AsyncUiResult {
         ok: bool,
         msg: String,
     },
-}
-
-#[derive(Clone, Debug)]
-pub struct ShareMoveAnim {
-    pub share_id: String,
-    pub from_y: f32,
-    pub started_at: Instant,
-    pub duration_secs: f32,
 }
 
 pub struct AppState {
@@ -152,8 +144,6 @@ pub struct AppState {
     pub expose_provider_menu_open: bool,
     pub renaming_share_id: Option<String>,
     pub rename_share_buf: String,
-    pub share_last_y: HashMap<String, f32>,
-    pub share_move_anim: Option<ShareMoveAnim>,
     pub expanded_dirs: HashMap<String, HashSet<String>>,
     pub tree_rows_cache: Vec<TreeRow>,
     pub tree_last_refresh: Instant,
@@ -176,6 +166,9 @@ pub struct AppState {
     pub mcp_client_tab: McpClientTab,
     pub mcp_show_token: bool,
     pub mcp_expose_menu_open: bool,
+    pub mcp_create_picker_open: bool,
+    pub tunnel_share_picker_open: bool,
+    pub mcp_expanded_dirs: HashMap<String, HashSet<String>>,
     pub renaming_mcp_id: Option<String>,
     pub rename_mcp_buf: String,
     pub mcp_name_buf: String,
@@ -235,7 +228,9 @@ pub struct AppState {
 
     // Consola y feedback de copiado
     pub logs: Vec<LogEntry>,
-    pub log_filter: LogFilter,
+    pub log_category: LogCategory,
+    pub log_entity_filter: Option<String>,
+    pub log_picker_open: bool,
     pub copied_key: Option<(String, Instant)>,
 
     // Cache visual y ventana de Opciones
@@ -339,8 +334,6 @@ impl AppState {
             expose_provider_menu_open: false,
             renaming_share_id: None,
             rename_share_buf: String::new(),
-            share_last_y: HashMap::new(),
-            share_move_anim: None,
             expanded_dirs: HashMap::new(),
             tree_rows_cache: Vec::new(),
             tree_last_refresh: Instant::now() - Duration::from_secs(10),
@@ -361,6 +354,9 @@ impl AppState {
             mcp_client_tab: McpClientTab::ClaudeWeb,
             mcp_show_token: false,
             mcp_expose_menu_open: false,
+            mcp_create_picker_open: false,
+            tunnel_share_picker_open: false,
+            mcp_expanded_dirs: HashMap::new(),
             renaming_mcp_id: None,
             rename_mcp_buf: String::new(),
             mcp_name_buf: String::new(),
@@ -408,7 +404,9 @@ impl AppState {
             exclusions_buf,
             max_kb_buf,
             logs: Vec::new(),
-            log_filter: LogFilter::All,
+            log_category: LogCategory::Shared,
+            log_entity_filter: None,
+            log_picker_open: false,
             copied_key: None,
             options_want_focus: false,
             options_target_pos: None,
@@ -927,6 +925,7 @@ impl AppState {
                                 format!("https://{}", dom.trim_end_matches('/'))
                             };
                             self.public_url = Some(url.clone());
+                            self.mcp_runtime.set_public_url(Some(url.clone()));
                             self.push_log(
                                 LogSource::Tunnel,
                                 format!("Dominio configurado para Cloudflare Named Tunnel: {url}"),
@@ -955,6 +954,7 @@ impl AppState {
             );
         }
         self.public_url = None;
+        self.mcp_runtime.set_public_url(None);
     }
 
     pub fn stop_all(&mut self) {
@@ -1143,7 +1143,8 @@ impl AppState {
                 TunnelEvent::Log(line) => self.push_log(LogSource::Tunnel, line),
                 TunnelEvent::PublicUrl(url) => {
                     self.push_log(LogSource::Tunnel, format!("URL pública detectada: {url}"));
-                    self.public_url = Some(url);
+                    self.public_url = Some(url.clone());
+                    self.mcp_runtime.set_public_url(Some(url));
                 }
                 TunnelEvent::Exited(msg) => {
                     self.push_log(LogSource::Tunnel, msg);
@@ -1235,6 +1236,40 @@ impl AppState {
             .unwrap_or(0)
     }
 
+    pub fn toggle_all_mcp_active(&mut self) {
+        let had_active = self.active_mcp_count() > 0;
+        let changed = if let Ok(mut g) = self.mcp_profiles.write() {
+            if g.is_empty() {
+                false
+            } else {
+                let target = !had_active;
+                for p in g.iter_mut() {
+                    p.active = target;
+                }
+                true
+            }
+        } else {
+            false
+        };
+        if changed {
+            self.save_mcp_now();
+            if had_active {
+                self.push_log(
+                    LogSource::Server,
+                    "[MCP] Todos los perfiles MCP desactivados.".to_string(),
+                );
+            } else {
+                if !self.is_server_running() {
+                    self.start_server_and_tunnel(false);
+                }
+                self.push_log(
+                    LogSource::Server,
+                    "[MCP] Perfiles MCP activados.".to_string(),
+                );
+            }
+        }
+    }
+
     pub fn total_mcp_count(&self) -> usize {
         self.mcp_profiles.read().map(|g| g.len()).unwrap_or(0)
     }
@@ -1298,6 +1333,7 @@ impl AppState {
             enable_shell: self.mcp_create_enable_shell,
             skip_jail: self.mcp_create_skip_jail,
             auto_approve: self.mcp_create_auto_approve,
+            hidden_paths: HashSet::new(),
             req_count: 0,
         };
 

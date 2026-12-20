@@ -344,8 +344,12 @@ pub fn execute_tool(
 fn require_project_root(profile: &McpProfile) -> Result<PathBuf, String> {
     let Some(ref dir) = profile.project_dir else {
         return Err(
-            "Este perfil MCP no tiene una carpeta de proyecto asignada. Asígnala en SharedAI con 'Añadir carpeta'."
-                .to_string(),
+            concat!(
+                "Este perfil MCP no tiene una carpeta de proyecto asignada. Asígnala en ",
+                crate::app_name!(),
+                " con 'Añadir carpeta'."
+            )
+            .to_string(),
         );
     };
     fs::canonicalize(dir).map_err(|e| format!("No se pudo acceder a la carpeta del proyecto: {e}"))
@@ -371,6 +375,23 @@ fn normalize_lexical(path: &Path) -> PathBuf {
     out
 }
 
+fn is_hidden_abs(profile: &McpProfile, root: Option<&Path>, abs_path: &Path) -> bool {
+    if profile.hidden_paths.is_empty() {
+        return false;
+    }
+    let Some(root_dir) = root else {
+        return false;
+    };
+    let Ok(rel) = abs_path.strip_prefix(root_dir) else {
+        return false;
+    };
+    let rel_posix = rel.to_string_lossy().replace('\\', "/");
+    if rel_posix.is_empty() {
+        return false;
+    }
+    profile.is_path_hidden(&rel_posix)
+}
+
 fn resolve_path(profile: &McpProfile, raw: &str, for_write: bool) -> Result<PathBuf, String> {
     let trimmed = raw.trim();
     if profile.skip_jail {
@@ -382,6 +403,17 @@ fn resolve_path(profile: &McpProfile, raw: &str, for_write: bool) -> Result<Path
         } else {
             return Err("Ruta relativa sin carpeta de proyecto asignada.".to_string());
         };
+        if let Some(ref root) = profile.project_dir {
+            let root_canon = fs::canonicalize(root).unwrap_or_else(|_| normalize_lexical(root));
+            let abs_cmp = if abs.exists() {
+                fs::canonicalize(&abs).unwrap_or_else(|_| abs.clone())
+            } else {
+                abs.clone()
+            };
+            if is_hidden_abs(profile, Some(&root_canon), &abs_cmp) {
+                return Err("Acceso denegado: esta ruta está oculta para el MCP.".to_string());
+            }
+        }
         if for_write && has_git_internal_component(&abs) {
             return Err("Escritura bloqueada dentro de .git.".to_string());
         }
@@ -427,6 +459,9 @@ fn resolve_path(profile: &McpProfile, raw: &str, for_write: bool) -> Result<Path
             "Acceso denegado: la ruta está fuera de la carpeta del proyecto (Folder Jail activo)."
                 .to_string(),
         );
+    }
+    if is_hidden_abs(profile, Some(&root), &checked) {
+        return Err("Acceso denegado: esta ruta está oculta para el MCP.".to_string());
     }
     if for_write && has_git_internal_component(&checked) {
         return Err("Escritura bloqueada dentro de .git.".to_string());
@@ -656,15 +691,24 @@ fn tool_move_file(profile: &McpProfile, args: &Value) -> Result<String, String> 
     Ok(format!("Moved {src_raw} -> {dst_raw}"))
 }
 
+fn project_root_canon(profile: &McpProfile) -> Option<PathBuf> {
+    profile
+        .project_dir
+        .as_ref()
+        .map(|d| fs::canonicalize(d).unwrap_or_else(|_| normalize_lexical(d)))
+}
+
 fn tool_list_directory(profile: &McpProfile, args: &Value) -> Result<String, String> {
     let raw_path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
     let target = resolve_path(profile, raw_path, false)?;
     if !target.is_dir() {
         return Err(format!("No es una carpeta: {raw_path}"));
     }
+    let root_canon = project_root_canon(profile);
     let mut entries: Vec<_> = fs::read_dir(&target)
         .map_err(|e| format!("Error leyendo directorio: {e}"))?
         .filter_map(|e| e.ok())
+        .filter(|e| !is_hidden_abs(profile, root_canon.as_deref(), &e.path()))
         .collect();
     entries.sort_by_key(|e| e.file_name());
 
@@ -698,6 +742,7 @@ fn tool_directory_tree(profile: &McpProfile, args: &Value) -> Result<String, Str
     if !target.is_dir() {
         return Err(format!("No es una carpeta: {raw_path}"));
     }
+    let root_canon = project_root_canon(profile);
 
     let mut out = format!("{raw_path}/\n");
     let mut count = 0usize;
@@ -705,6 +750,8 @@ fn tool_directory_tree(profile: &McpProfile, args: &Value) -> Result<String, Str
     #[allow(clippy::too_many_arguments)]
     fn walk_tree(
         dir: &Path,
+        profile: &McpProfile,
+        root_canon: Option<&Path>,
         prefix: &str,
         depth: usize,
         max_depth: usize,
@@ -719,6 +766,7 @@ fn tool_directory_tree(profile: &McpProfile, args: &Value) -> Result<String, Str
         let mut items: Vec<_> = rd
             .filter_map(|e| e.ok())
             .filter(|e| !e.file_type().map(|ft| ft.is_symlink()).unwrap_or(true))
+            .filter(|e| !is_hidden_abs(profile, root_canon, &e.path()))
             .filter(|e| {
                 let name = e.file_name().to_string_lossy().to_string();
                 !(e.file_type().map(|ft| ft.is_dir()).unwrap_or(false)
@@ -747,6 +795,8 @@ fn tool_directory_tree(profile: &McpProfile, args: &Value) -> Result<String, Str
                 let next_prefix = format!("{prefix}{}", if last { "    " } else { "│   " });
                 walk_tree(
                     &entry.path(),
+                    profile,
+                    root_canon,
                     &next_prefix,
                     depth + 1,
                     max_depth,
@@ -761,13 +811,34 @@ fn tool_directory_tree(profile: &McpProfile, args: &Value) -> Result<String, Str
         }
     }
 
-    walk_tree(&target, "", 1, max_depth, max_entries, &mut count, &mut out);
+    walk_tree(
+        &target,
+        profile,
+        root_canon.as_deref(),
+        "",
+        1,
+        max_depth,
+        max_entries,
+        &mut count,
+        &mut out,
+    );
     Ok(out)
 }
 
-fn collect_files(root: &Path, max_files: usize) -> Vec<PathBuf> {
+fn collect_files(
+    root: &Path,
+    max_files: usize,
+    profile: &McpProfile,
+    project_root: Option<&Path>,
+) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    fn recurse(dir: &Path, out: &mut Vec<PathBuf>, max_files: usize) {
+    fn recurse(
+        dir: &Path,
+        out: &mut Vec<PathBuf>,
+        max_files: usize,
+        profile: &McpProfile,
+        project_root: Option<&Path>,
+    ) {
         if out.len() >= max_files {
             return;
         }
@@ -782,21 +853,27 @@ fn collect_files(root: &Path, max_files: usize) -> Vec<PathBuf> {
             if ft.is_symlink() {
                 continue;
             }
+            let path = entry.path();
+            if is_hidden_abs(profile, project_root, &path) {
+                continue;
+            }
             if ft.is_dir() {
                 let name = entry.file_name().to_string_lossy().to_string();
                 if SKIP_DIRS.contains(&name.as_str()) {
                     continue;
                 }
-                recurse(&entry.path(), out, max_files);
+                recurse(&path, out, max_files, profile, project_root);
             } else if ft.is_file() {
-                out.push(entry.path());
+                out.push(path);
             }
         }
     }
     if root.is_file() {
-        out.push(root.to_path_buf());
+        if !is_hidden_abs(profile, project_root, root) {
+            out.push(root.to_path_buf());
+        }
     } else {
-        recurse(root, &mut out, max_files);
+        recurse(root, &mut out, max_files, profile, project_root);
     }
     out
 }
@@ -822,7 +899,8 @@ fn tool_find_files(profile: &McpProfile, args: &Value) -> Result<String, String>
         .map_err(|e| format!("Patrón glob inválido: {e}"))?
         .compile_matcher();
 
-    let files = collect_files(&target, 20_000);
+    let root_canon = project_root_canon(profile);
+    let files = collect_files(&target, 20_000, profile, root_canon.as_deref());
     let mut matches = Vec::new();
     for f in files {
         let rel = f
@@ -897,7 +975,8 @@ fn tool_search_files(profile: &McpProfile, args: &Value) -> Result<String, Strin
     };
     let q_low = query.to_ascii_lowercase();
 
-    let files = collect_files(&target, 15_000);
+    let root_canon = project_root_canon(profile);
+    let files = collect_files(&target, 15_000, profile, root_canon.as_deref());
     let mut results = Vec::new();
     for f in files {
         let rel = f
