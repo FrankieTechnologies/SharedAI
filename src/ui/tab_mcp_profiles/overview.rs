@@ -372,10 +372,14 @@ fn render_expose_provider_popup(
     anchor_r: Rect,
     just_toggled: bool,
 ) {
+    let visible_providers: Vec<TunnelProvider> = TunnelProvider::ALL
+        .into_iter()
+        .filter(|p| state.config.is_provider_enabled_for_mcp(p.id()))
+        .collect();
     let menu_w = anchor_r.width().max(260.0);
     let row_h = 44.0;
     let max_list_h = 280.0_f32;
-    let list_h = (TunnelProvider::ALL.len() as f32 * (row_h + 4.0)).min(max_list_h);
+    let list_h = ((visible_providers.len().max(1)) as f32 * (row_h + 4.0)).min(max_list_h);
     let est_h = 34.0 + list_h + 16.0;
     let win_r = ui.ctx().content_rect();
     let pos_x = anchor_r
@@ -417,7 +421,14 @@ fn render_expose_provider_popup(
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 4.0;
                             let item_w = ui.available_width();
-                            for provider in TunnelProvider::ALL {
+                            if visible_providers.is_empty() {
+                                ui.label(
+                                    RichText::new("Sin opciones visibles (configúralas en Opciones).")
+                                        .size(11.5)
+                                        .color(pal.on_surface_muted),
+                                );
+                            }
+                            for provider in visible_providers {
                                 let installed = state
                                     .installed_cache
                                     .get(&provider)

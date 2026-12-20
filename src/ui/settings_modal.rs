@@ -1,12 +1,16 @@
 use crate::config::{mask_token, AppConfig};
 use crate::core::tunnel::TunnelProvider;
 use crate::platform::{apply_win32_dwm_to_title, hide_window_win32, read_windows_accent_hex};
-use crate::ui::icons::{paint_custom_icon, paint_glyph, semibold, CustomIcon, Icon};
+use crate::ui::icons::{
+    paint_custom_icon, paint_glyph, paint_provider_logo, paint_two_line_centered, semibold,
+    CustomIcon, Icon,
+};
 use crate::ui::state::{AppState, CredSection, OptionsTab};
 use crate::ui::theme::{apply_egui_visuals, parse_hex_rgb, ThemePalette};
 use crate::ui::widgets::{
     paint_chrome_btn, paint_color_hex_chip, paint_divider, setting_toggle_row, small_accent_btn,
     small_secondary_btn, styled_password_input, styled_singleline_input, toggle_switch,
+    truncate_text_to_width,
 };
 use color_picker::{
     render_color_palette_strip, render_hsv_color_popover as cp_render_hsv_color_popover,
@@ -923,6 +927,224 @@ fn worker_icon_btn(
     resp.on_hover_text(tip).clicked()
 }
 
+fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
+    section_header(ui, pal, "OPCIONES DE EXPOSICIÓN");
+    let w = ui.available_width();
+    let mut toggle_shared: Option<&'static str> = None;
+    let mut toggle_mcp: Option<&'static str> = None;
+
+    let list_resp = egui::Frame::new()
+        .fill(pal.surface_card)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::ZERO)
+        .show(ui, |ui| {
+            ui.set_width(w);
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+
+            let total = TunnelProvider::ALL.len();
+            for (idx, provider) in TunnelProvider::ALL.into_iter().enumerate() {
+                let is_first = idx == 0;
+                let is_last = idx + 1 == total;
+                let pid = provider.id();
+                let shared_on = state.config.is_provider_enabled_for_shared(pid);
+                let mcp_on = state.config.is_provider_enabled_for_mcp(pid);
+                let any_on = shared_on || mcp_on;
+
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 48.0), Sense::hover());
+                let row_radius = CornerRadius {
+                    nw: if is_first { 10 } else { 0 },
+                    ne: if is_first { 10 } else { 0 },
+                    sw: if is_last { 10 } else { 0 },
+                    se: if is_last { 10 } else { 0 },
+                };
+                if resp.hovered() {
+                    ui.painter()
+                        .rect_filled(rect, row_radius, pal.surface_elevated);
+                }
+                if !is_first {
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(rect.left() + 1.0, rect.top()),
+                            Pos2::new(rect.right() - 1.0, rect.top()),
+                        ],
+                        Stroke::new(1.0, pal.outline),
+                    );
+                }
+
+                paint_provider_logo(
+                    ui,
+                    Pos2::new(rect.left() + 22.0, rect.center().y),
+                    18.0,
+                    provider,
+                    if any_on {
+                        pal.accent
+                    } else {
+                        pal.outline_variant
+                    },
+                );
+
+                let max_txt_w = (rect.width() - 126.0).max(60.0);
+                let title_trunc = truncate_text_to_width(
+                    ui.painter(),
+                    provider.label(),
+                    semibold(12.5),
+                    max_txt_w,
+                );
+                let sub_trunc = truncate_text_to_width(
+                    ui.painter(),
+                    provider.subtitle(),
+                    FontId::proportional(10.5),
+                    max_txt_w,
+                );
+                paint_two_line_centered(
+                    ui.painter(),
+                    rect.left() + 42.0,
+                    rect.center().y,
+                    &title_trunc,
+                    semibold(12.5),
+                    if any_on {
+                        pal.on_surface
+                    } else {
+                        pal.on_surface_muted
+                    },
+                    &sub_trunc,
+                    FontId::proportional(10.5),
+                    pal.on_surface_muted,
+                    4.0,
+                );
+
+                let mcp_rect = Rect::from_center_size(
+                    Pos2::new(rect.right() - 24.0, rect.center().y),
+                    Vec2::new(30.0, 26.0),
+                );
+                let shared_rect = Rect::from_center_size(
+                    Pos2::new(rect.right() - 60.0, rect.center().y),
+                    Vec2::new(30.0, 26.0),
+                );
+
+                // Botón Shared (FolderNetwork / FolderNetworkOff en rojo)
+                let shared_resp = ui.interact(
+                    shared_rect,
+                    ui.scope_id().with(("exp_shared", pid)),
+                    Sense::click(),
+                );
+                if shared_resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let (s_bg, s_border, s_fg) = if shared_on {
+                    (
+                        if shared_resp.hovered() {
+                            pal.accent_soft
+                        } else {
+                            pal.surface_elevated
+                        },
+                        if shared_resp.hovered() {
+                            pal.accent_border
+                        } else {
+                            pal.outline
+                        },
+                        pal.accent_on_soft,
+                    )
+                } else {
+                    (pal.red_soft, pal.red_border, pal.red_disconnect)
+                };
+                ui.painter().rect(
+                    shared_rect,
+                    CornerRadius::same(7),
+                    s_bg,
+                    Stroke::new(1.0, s_border),
+                    StrokeKind::Inside,
+                );
+                if shared_on {
+                    paint_glyph(
+                        ui.painter(),
+                        shared_rect.center(),
+                        Icon::FolderNetwork,
+                        14.5,
+                        s_fg,
+                    );
+                } else {
+                    paint_custom_icon(
+                        ui,
+                        shared_rect.center(),
+                        14.5,
+                        CustomIcon::FolderNetworkOff,
+                        s_fg,
+                    );
+                }
+                let shared_tip = if shared_on {
+                    "Visible en Shared (clic para ocultar)"
+                } else {
+                    "Oculto en Shared (clic para mostrar)"
+                };
+                if shared_resp.on_hover_text(shared_tip).clicked() {
+                    toggle_shared = Some(pid);
+                }
+
+                // Botón MCP (Plug / PlugOff en rojo)
+                let mcp_resp = ui.interact(
+                    mcp_rect,
+                    ui.scope_id().with(("exp_mcp", pid)),
+                    Sense::click(),
+                );
+                if mcp_resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let (m_bg, m_border, m_fg) = if mcp_on {
+                    (
+                        if mcp_resp.hovered() {
+                            pal.accent_soft
+                        } else {
+                            pal.surface_elevated
+                        },
+                        if mcp_resp.hovered() {
+                            pal.accent_border
+                        } else {
+                            pal.outline
+                        },
+                        pal.accent_on_soft,
+                    )
+                } else {
+                    (pal.red_soft, pal.red_border, pal.red_disconnect)
+                };
+                ui.painter().rect(
+                    mcp_rect,
+                    CornerRadius::same(7),
+                    m_bg,
+                    Stroke::new(1.0, m_border),
+                    StrokeKind::Inside,
+                );
+                if mcp_on {
+                    paint_glyph(ui.painter(), mcp_rect.center(), Icon::Plug, 14.5, m_fg);
+                } else {
+                    paint_custom_icon(ui, mcp_rect.center(), 14.5, CustomIcon::PlugOff, m_fg);
+                }
+                let mcp_tip = if mcp_on {
+                    "Visible en MCP (clic para ocultar)"
+                } else {
+                    "Oculto en MCP (clic para mostrar)"
+                };
+                if mcp_resp.on_hover_text(mcp_tip).clicked() {
+                    toggle_mcp = Some(pid);
+                }
+            }
+        });
+
+    ui.painter().rect_stroke(
+        list_resp.response.rect,
+        CornerRadius::same(10),
+        Stroke::new(1.0, pal.outline),
+        StrokeKind::Inside,
+    );
+
+    if let Some(pid) = toggle_shared {
+        state.config.toggle_provider_for_shared(pid);
+    }
+    if let Some(pid) = toggle_mcp {
+        state.config.toggle_provider_for_mcp(pid);
+    }
+}
+
 fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
     section_header(ui, pal, "TOKENS Y CREDENCIALES");
     let w = ui.available_width();
@@ -1595,6 +1817,9 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
         Stroke::new(1.0, pal.outline),
         StrokeKind::Inside,
     );
+
+    ui.add_space(14.0);
+    render_exposure_options_section(state, ui, pal);
 
     ui.add_space(14.0);
     section_header(ui, pal, "EXCLUSIONES Y LÍMITE DE TEXTO");

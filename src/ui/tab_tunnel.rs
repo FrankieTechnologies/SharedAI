@@ -200,7 +200,7 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
     });
     ui.add_space(8.0);
 
-    render_provider_list(state, ui, pal, "tunnel_provider_list");
+    render_provider_list(state, ui, pal, "tunnel_provider_list", false);
 }
 
 pub(crate) fn render_provider_list(
@@ -208,14 +208,48 @@ pub(crate) fn render_provider_list(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
     scroll_id: &str,
+    for_mcp: bool,
 ) {
+    let visible: Vec<TunnelProvider> = TunnelProvider::ALL
+        .into_iter()
+        .filter(|p| {
+            if for_mcp {
+                state.config.is_provider_enabled_for_mcp(p.id())
+            } else {
+                state.config.is_provider_enabled_for_shared(p.id())
+            }
+        })
+        .collect();
+
+    if !visible.is_empty() && !visible.contains(&state.selected_provider) {
+        state.selected_provider = visible[0];
+    }
+
     egui::ScrollArea::vertical()
         .id_salt(scroll_id)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             let card_w = ui.available_width();
-            for provider in TunnelProvider::ALL {
+            if visible.is_empty() {
+                egui::Frame::new()
+                    .fill(pal.surface_card)
+                    .stroke(Stroke::new(1.0, pal.outline))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width((card_w - 26.0).max(120.0));
+                        ui.label(
+                            RichText::new(
+                                "No hay opciones de exposición visibles.\nActívalas en Opciones → Tokens y Filtros.",
+                            )
+                            .size(11.5)
+                            .color(pal.on_surface_muted),
+                        );
+                    });
+                return;
+            }
+            for provider in visible {
                 let selected = state.selected_provider == provider;
                 let installed = state
                     .installed_cache

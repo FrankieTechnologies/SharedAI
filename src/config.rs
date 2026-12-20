@@ -79,6 +79,8 @@ pub struct AppConfig {
     pub ngrok_authtoken: String,
     pub pinggy_token: String,
     pub last_stable_tunnel_provider: Option<String>,
+    pub hidden_tunnel_providers_shared: Vec<String>,
+    pub hidden_tunnel_providers_mcp: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -107,6 +109,8 @@ impl Default for AppConfig {
             ngrok_authtoken: String::new(),
             pinggy_token: String::new(),
             last_stable_tunnel_provider: None,
+            hidden_tunnel_providers_shared: Vec::new(),
+            hidden_tunnel_providers_mcp: Vec::new(),
         }
     }
 }
@@ -134,6 +138,36 @@ impl AppConfig {
 
     pub fn bundles_path() -> PathBuf {
         Self::base_dir().join("gists_bundles.json")
+    }
+
+    pub fn is_provider_enabled_for_shared(&self, id: &str) -> bool {
+        !self.hidden_tunnel_providers_shared.iter().any(|x| x == id)
+    }
+
+    pub fn is_provider_enabled_for_mcp(&self, id: &str) -> bool {
+        !self.hidden_tunnel_providers_mcp.iter().any(|x| x == id)
+    }
+
+    pub fn toggle_provider_for_shared(&mut self, id: &str) {
+        if let Some(pos) = self
+            .hidden_tunnel_providers_shared
+            .iter()
+            .position(|x| x == id)
+        {
+            self.hidden_tunnel_providers_shared.remove(pos);
+        } else {
+            self.hidden_tunnel_providers_shared.push(id.to_string());
+        }
+        self.save();
+    }
+
+    pub fn toggle_provider_for_mcp(&mut self, id: &str) {
+        if let Some(pos) = self.hidden_tunnel_providers_mcp.iter().position(|x| x == id) {
+            self.hidden_tunnel_providers_mcp.remove(pos);
+        } else {
+            self.hidden_tunnel_providers_mcp.push(id.to_string());
+        }
+        self.save();
     }
 
     pub fn add_or_update_cf_worker(&mut self, raw_name: &str, raw_url: &str) -> Option<String> {

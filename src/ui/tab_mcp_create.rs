@@ -149,7 +149,7 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
     });
     ui.add_space(8.0);
 
-    render_provider_list(state, ui, pal, "mcp_create_provider_list");
+    render_provider_list(state, ui, pal, "mcp_create_provider_list", true);
 }
 
 fn render_right_panel(
