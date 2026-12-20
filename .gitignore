@@ -1,0 +1,17 @@
+/target
+**/*.rs.bk
+*.pdb
+
+# Secretos y estado local
+.github_gist_token
+gists_bundles.json
+shares.json
+mcp_profiles.json
+config.json
+*.log
+
+# Python legacy cache
+legacy-python/__pycache__/
+legacy-python/*.pyc
+.venv/
+venv/

@@ -1,0 +1,338 @@
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const DEFAULT_IGNORED_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".idea",
+    ".vscode",
+    "target",
+    "bin",
+    "obj",
+];
+
+pub const DEFAULT_IGNORED_FILES: &[&str] = &[
+    ".env",
+    ".env.local",
+    ".env.production",
+    "id_rsa",
+    "id_ed25519",
+    "credentials.json",
+    "secrets.json",
+    "package-lock.json",
+    "yarn.lock",
+    "Cargo.lock",
+    "poetry.lock",
+    "composer.lock",
+    "Gemfile.lock",
+    ".github_gist_token",
+    "gists_bundles.json",
+    "shares.json",
+    "mcp_profiles.json",
+];
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    pub theme_mode: String,
+    pub use_windows_accent: bool,
+    pub custom_accent_hex: String,
+    pub options_sidebar_compact: bool,
+    pub autostart_with_windows: bool,
+    pub minimize_to_tray_on_close: bool,
+    pub last_folder: String,
+    pub port: u16,
+    pub allow_downloads: bool,
+    pub session_name: String,
+    pub custom_token: String,
+    pub max_file_bytes: u64,
+    pub ignored_dirs: Vec<String>,
+    pub ignored_files: Vec<String>,
+    pub cf_named_token: String,
+    pub cf_named_domain: String,
+    pub ngrok_authtoken: String,
+    pub pinggy_token: String,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            theme_mode: "dark".to_string(),
+            use_windows_accent: false,
+            custom_accent_hex: "#3B82F6".to_string(),
+            options_sidebar_compact: true,
+            autostart_with_windows: false,
+            minimize_to_tray_on_close: true,
+            last_folder: String::new(),
+            port: 8000,
+            allow_downloads: false,
+            session_name: String::new(),
+            custom_token: String::new(),
+            max_file_bytes: 500_000,
+            ignored_dirs: DEFAULT_IGNORED_DIRS.iter().map(|s| (*s).to_string()).collect(),
+            ignored_files: DEFAULT_IGNORED_FILES.iter().map(|s| (*s).to_string()).collect(),
+            cf_named_token: String::new(),
+            cf_named_domain: String::new(),
+            ngrok_authtoken: String::new(),
+            pinggy_token: String::new(),
+        }
+    }
+}
+
+impl AppConfig {
+    pub fn base_dir() -> PathBuf {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    }
+
+    pub fn config_path() -> PathBuf {
+        Self::base_dir().join("config.json")
+    }
+
+    pub fn shares_path() -> PathBuf {
+        Self::base_dir().join("shares.json")
+    }
+
+    pub fn mcp_profiles_path() -> PathBuf {
+        Self::base_dir().join("mcp_profiles.json")
+    }
+
+    pub fn token_path() -> PathBuf {
+        Self::base_dir().join(".github_gist_token")
+    }
+
+    pub fn bundles_path() -> PathBuf {
+        Self::base_dir().join("gists_bundles.json")
+    }
+
+    pub fn load() -> Self {
+        let path = Self::config_path();
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            if let Ok(mut cfg) = serde_json::from_str::<Self>(&raw) {
+                let mut needs_migrate = false;
+                for tok in [
+                    &mut cfg.cf_named_token,
+                    &mut cfg.ngrok_authtoken,
+                    &mut cfg.pinggy_token,
+                ] {
+                    if !tok.trim().is_empty() && !tok.starts_with(DPAPI_PREFIX) {
+                        needs_migrate = true;
+                    }
+                    *tok = unprotect_secret(tok);
+                }
+                if needs_migrate {
+                    cfg.save();
+                }
+                return cfg;
+            }
+        }
+        Self::default()
+    }
+
+    pub fn save(&self) {
+        let path = Self::config_path();
+        let mut to_save = self.clone();
+        to_save.cf_named_token = protect_secret(&to_save.cf_named_token);
+        to_save.ngrok_authtoken = protect_secret(&to_save.ngrok_authtoken);
+        to_save.pinggy_token = protect_secret(&to_save.pinggy_token);
+        if let Ok(raw) = serde_json::to_string_pretty(&to_save) {
+            let _ = std::fs::write(path, raw);
+        }
+    }
+
+    pub fn load_github_token() -> String {
+        if let Ok(env_tok) = std::env::var("GITHUB_TOKEN") {
+            let trimmed = env_tok.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        if let Ok(saved) = std::fs::read_to_string(Self::token_path()) {
+            let trimmed = saved.trim();
+            let plain = unprotect_secret(trimmed);
+            if !plain.is_empty() && !trimmed.starts_with(DPAPI_PREFIX) {
+                let _ = Self::save_github_token(&plain);
+            }
+            return plain;
+        }
+        String::new()
+    }
+
+    pub fn save_github_token(token: &str) -> std::io::Result<()> {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            let p = Self::token_path();
+            if p.exists() {
+                let _ = std::fs::remove_file(p);
+            }
+            return Ok(());
+        }
+        std::fs::write(Self::token_path(), protect_secret(trimmed))
+    }
+
+    pub fn reset_exclusions(&mut self) {
+        self.max_file_bytes = 500_000;
+        self.ignored_dirs = DEFAULT_IGNORED_DIRS.iter().map(|s| (*s).to_string()).collect();
+        self.ignored_files = DEFAULT_IGNORED_FILES.iter().map(|s| (*s).to_string()).collect();
+    }
+}
+
+pub fn sanitize_session_name(raw: &str, folder: &Path) -> String {
+    let base = if raw.trim().is_empty() {
+        folder
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("sesion")
+    } else {
+        raw.trim()
+    };
+    let mut out = String::with_capacity(base.len());
+    let mut last_dash = false;
+    for ch in base.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+            last_dash = false;
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    if trimmed.is_empty() {
+        "sesion".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn mask_token(token: &str) -> String {
+    let t = token.trim();
+    if t.is_empty() {
+        return "Sin configurar".to_string();
+    }
+    let chars: Vec<char> = t.chars().collect();
+    if chars.len() <= 7 {
+        return ".......".to_string();
+    }
+    let head: String = chars[..4].iter().collect();
+    let tail: String = chars[chars.len() - 3..].iter().collect();
+    format!("{head}.......{tail}")
+}
+
+const DPAPI_PREFIX: &str = "dpapi:";
+
+#[cfg(windows)]
+pub fn protect_secret(plain: &str) -> String {
+    let trimmed = plain.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.starts_with(DPAPI_PREFIX) {
+        return trimmed.to_string();
+    }
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+    let mut input = trimmed.as_bytes().to_vec();
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: input.len() as u32,
+        pbData: input.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptProtectData(
+            &in_blob,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 || out_blob.pbData.is_null() {
+        return trimmed.to_string();
+    }
+    let slice = unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) };
+    let mut hex = String::with_capacity(DPAPI_PREFIX.len() + slice.len() * 2);
+    hex.push_str(DPAPI_PREFIX);
+    for b in slice {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    unsafe {
+        LocalFree(out_blob.pbData as _);
+    }
+    hex
+}
+
+#[cfg(windows)]
+pub fn unprotect_secret(stored: &str) -> String {
+    let trimmed = stored.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let Some(hex) = trimmed.strip_prefix(DPAPI_PREFIX) else {
+        return trimmed.to_string();
+    };
+    if hex.len() % 2 != 0 {
+        return String::new();
+    }
+    let mut bytes = Vec::with_capacity(hex.len() / 2);
+    for i in (0..hex.len()).step_by(2) {
+        match u8::from_str_radix(&hex[i..i + 2], 16) {
+            Ok(b) => bytes.push(b),
+            Err(_) => return String::new(),
+        }
+    }
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: bytes.len() as u32,
+        pbData: bytes.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptUnprotectData(
+            &in_blob,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 || out_blob.pbData.is_null() {
+        return String::new();
+    }
+    let slice = unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) };
+    let plain = String::from_utf8_lossy(slice).trim().to_string();
+    unsafe {
+        LocalFree(out_blob.pbData as _);
+    }
+    plain
+}
+
+#[cfg(not(windows))]
+pub fn protect_secret(plain: &str) -> String {
+    plain.trim().to_string()
+}
+
+#[cfg(not(windows))]
+pub fn unprotect_secret(stored: &str) -> String {
+    stored.trim().to_string()
+}

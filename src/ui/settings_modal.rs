@@ -1,0 +1,1066 @@
+use crate::config::{mask_token, AppConfig};
+use crate::platform::{apply_win32_dwm_to_title, hide_window_win32, read_windows_accent_hex};
+use crate::ui::icons::{paint_glyph, semibold, Icon};
+use crate::ui::state::{AppState, OptionsTab};
+use crate::ui::theme::{apply_egui_visuals, parse_hex_rgb, ThemePalette};
+use crate::ui::widgets::{
+    paint_chrome_btn, paint_color_hex_chip, paint_divider, setting_toggle_row, small_accent_btn,
+    small_danger_btn, small_secondary_btn, styled_password_input, styled_singleline_input,
+    toggle_switch,
+};
+use color_picker::{
+    render_color_palette_strip, render_hsv_color_popover as cp_render_hsv_color_popover,
+    ActionButtonsStyle, CloseButtonStyle, ColorGamut, ColorInfoStyle, ColorPickerAction,
+    ColorPickerConfig, ColorPickerFonts, ColorPickerIcons, ColorPickerLabels, ColorPickerPalette,
+    ContrastPreviewItems, ContrastStatusStyle, CornerRadiiConfig, InfoFieldsConfig,
+    PaletteStripAction, PaletteStripConfig, PaletteStripSource, PanelShape, PickerColorModel,
+    PickerIcon, PopoverHorizontalAlign, PopoverVerticalPlacement, RecentsCountMode, RecentsStyle,
+    ResetButtonStyle, RgbLayout, StripOrientation, SwatchOutlineMode, SwatchShape, TriggerPosition,
+};
+use egui::{
+    text::LayoutJob, Align, Color32, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect,
+    RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2, ViewportCommand, ViewportId,
+};
+use std::sync::{Arc, Mutex};
+
+pub const OPTIONS_WIN_TITLE: &str = "Opciones de FTP for AI";
+pub const OPTIONS_WIN_SIZE: [f32; 2] = [680.0, 468.0];
+
+fn section_header(ui: &mut egui::Ui, pal: &ThemePalette, title: &str) {
+    let mut job = LayoutJob::default();
+    job.append(
+        title,
+        0.0,
+        TextFormat {
+            font_id: semibold(11.5),
+            color: pal.on_surface_muted,
+            extra_letter_spacing: 0.65,
+            ..Default::default()
+        },
+    );
+    ui.label(job);
+    ui.add_space(8.0);
+}
+
+/// Ventana independiente de Opciones (réplica exacta de `nfc-bridge-windows`).
+pub fn render_options_viewport(core: &Arc<Mutex<AppState>>, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    if ctx.input(|i| i.viewport().close_requested()) {
+        ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        if let Ok(mut g) = core.lock() {
+            g.settings_open = false;
+            g.color_picker_state.open = false;
+        }
+        hide_window_win32(OPTIONS_WIN_TITLE);
+        ctx.request_repaint_of(ViewportId::ROOT);
+        return;
+    }
+
+    let (pal, needs_vis_before) = {
+        let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.settings_open {
+            drop(g);
+            hide_window_win32(OPTIONS_WIN_TITLE);
+            return;
+        }
+        let pal = g.palette();
+        let need_vis = g.last_opts_visuals_pal != Some(pal);
+        if need_vis {
+            g.last_opts_visuals_pal = Some(pal);
+        }
+        let dwm_key = (pal.is_dark, pal.outline);
+        if g.last_dwm_opts_key != Some(dwm_key) {
+            g.last_dwm_opts_key = Some(dwm_key);
+            apply_win32_dwm_to_title(
+                OPTIONS_WIN_TITLE,
+                (pal.outline.r(), pal.outline.g(), pal.outline.b()),
+                pal.is_dark,
+            );
+        }
+        (pal, need_vis)
+    };
+    if needs_vis_before {
+        apply_egui_visuals(&ctx, &pal);
+    }
+
+    let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
+    let close_clicked = render_options_chrome(&mut g, &ctx, ui, &pal, true);
+    let pal_after = g.palette();
+    let pal_changed = pal_after != pal;
+    if pal_changed {
+        let dwm_key = (pal_after.is_dark, pal_after.outline);
+        g.last_opts_visuals_pal = Some(pal_after);
+        g.last_dwm_opts_key = Some(dwm_key);
+    }
+    if close_clicked {
+        g.settings_open = false;
+        g.color_picker_state.open = false;
+    }
+    drop(g);
+
+    if close_clicked {
+        hide_window_win32(OPTIONS_WIN_TITLE);
+        ctx.request_repaint_of(ViewportId::ROOT);
+    }
+    if pal_changed {
+        apply_egui_visuals(&ctx, &pal_after);
+        apply_win32_dwm_to_title(
+            OPTIONS_WIN_TITLE,
+            (
+                pal_after.outline.r(),
+                pal_after.outline.g(),
+                pal_after.outline.b(),
+            ),
+            pal_after.is_dark,
+        );
+        ctx.request_repaint_of(ViewportId::ROOT);
+        ctx.request_repaint();
+    }
+}
+
+/// Overlay de respaldo usado únicamente por el capturador headless (`--capture-screenshots`).
+pub fn render_settings_screenshot_overlay(
+    state: &mut AppState,
+    ctx: &egui::Context,
+    pal: &ThemePalette,
+    body_rect: Rect,
+) {
+    egui::Area::new(Id::unique("ftp_settings_ss_backdrop"))
+        .order(egui::Order::Middle)
+        .fixed_pos(body_rect.min)
+        .show(ctx, |ui| {
+            let _ = ui.allocate_rect(body_rect, Sense::hover());
+            ui.painter().rect_filled(
+                body_rect,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 155),
+            );
+        });
+
+    let modal_size = Vec2::new(OPTIONS_WIN_SIZE[0], OPTIONS_WIN_SIZE[1]);
+    let modal_pos = body_rect.center() - modal_size * 0.5;
+    egui::Area::new(Id::unique("ftp_settings_ss_win"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(modal_pos)
+        .show(ctx, |ui| {
+            ui.set_min_size(modal_size);
+            ui.set_max_size(modal_size);
+            render_options_chrome(state, ctx, ui, pal, false);
+        });
+}
+
+fn render_options_chrome(
+    state: &mut AppState,
+    ctx: &egui::Context,
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    standalone_viewport: bool,
+) -> bool {
+    let mut close_clicked = false;
+    let frame_radius = if standalone_viewport {
+        CornerRadius::ZERO
+    } else {
+        CornerRadius::same(10)
+    };
+
+    egui::Frame::new()
+        .fill(pal.surface_card)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(frame_radius)
+        .show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+
+            // Barra superior personalizada de 44 px (idéntica a NFC Bridge)
+            let (tb_rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+            ui.painter()
+                .rect_filled(tb_rect, frame_radius, pal.surface_card);
+            ui.painter().line_segment(
+                [tb_rect.left_bottom(), tb_rect.right_bottom()],
+                Stroke::new(1.0, pal.outline),
+            );
+
+            paint_glyph(
+                ui.painter(),
+                Pos2::new(tb_rect.left() + 22.0, tb_rect.center().y),
+                Icon::SlidersHorizontal,
+                17.0,
+                pal.accent,
+            );
+            ui.painter().text(
+                Pos2::new(tb_rect.left() + 38.0, tb_rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                OPTIONS_WIN_TITLE,
+                semibold(16.0),
+                pal.on_surface,
+            );
+
+            let right = tb_rect.right() - 12.0;
+            let cy = tb_rect.center().y;
+            let close_r = Rect::from_center_size(Pos2::new(right - 14.0, cy), Vec2::splat(28.0));
+            let min_r =
+                Rect::from_center_size(Pos2::new(close_r.left() - 18.0, cy), Vec2::splat(28.0));
+            let drag_rect = Rect::from_min_max(
+                tb_rect.min,
+                Pos2::new(min_r.left() - 6.0, tb_rect.bottom()),
+            );
+            let tb_resp = ui.interact(drag_rect, Id::unique("opt_tb_drag"), Sense::drag());
+            let min_resp = ui.interact(min_r, Id::unique("opt_min"), Sense::click());
+            let close_resp = ui.interact(close_r, Id::unique("opt_close"), Sense::click());
+
+            if standalone_viewport && tb_resp.drag_started() {
+                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            }
+            paint_chrome_btn(ui.painter(), min_r, &min_resp, Icon::Minus, false, pal);
+            paint_chrome_btn(ui.painter(), close_r, &close_resp, Icon::X, true, pal);
+            if standalone_viewport && min_resp.clicked() {
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+            }
+            if close_resp.clicked() {
+                close_clicked = true;
+            }
+
+            let body_h = ui.available_height();
+            let compact_now = state.options_sidebar_compact;
+            let t_anim =
+                ctx.animate_bool_with_time(Id::unique("ftp_opts_sb_anim"), compact_now, 0.16);
+            let sb_w = egui::lerp(196.0..=52.0, t_anim);
+
+            ui.horizontal_top(|ui| {
+                // Sidebar colapsable de opciones (52 px compacta ↔ 196 px expandida)
+                ui.allocate_ui_with_layout(
+                    Vec2::new(sb_w, body_h),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        let sb_rect = ui.available_rect_before_wrap();
+                        ui.painter()
+                            .rect_filled(sb_rect, CornerRadius::ZERO, pal.surface);
+                        ui.painter().line_segment(
+                            [sb_rect.right_top(), sb_rect.right_bottom()],
+                            Stroke::new(1.0, pal.outline),
+                        );
+                        ui.set_clip_rect(sb_rect);
+
+                        egui::Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
+                            let tog_rect =
+                                Rect::from_min_size(ui.cursor().min, Vec2::new(36.0, 32.0));
+                            let tog_resp = ui.allocate_rect(tog_rect, Sense::click());
+                            if tog_resp.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                ui.painter().rect_filled(
+                                    tog_rect,
+                                    CornerRadius::same(8),
+                                    pal.surface_elevated,
+                                );
+                            }
+                            paint_glyph(
+                                ui.painter(),
+                                tog_rect.center(),
+                                if compact_now {
+                                    Icon::ChevronRight
+                                } else {
+                                    Icon::PanelLeftClose
+                                },
+                                18.0,
+                                pal.on_surface_muted,
+                            );
+                            if tog_resp.clicked() {
+                                state.options_sidebar_compact = !state.options_sidebar_compact;
+                                state.config.options_sidebar_compact =
+                                    state.options_sidebar_compact;
+                                state.config.save();
+                            }
+
+                            ui.add_space(6.0);
+
+                            let nav_items = [
+                                (OptionsTab::Appearance, Icon::Palette, "Apariencia"),
+                                (OptionsTab::System, Icon::Settings, "Sistema"),
+                                (OptionsTab::Exclusions, Icon::Code, "Tokens y Filtros"),
+                                (OptionsTab::About, Icon::Info, "Acerca de"),
+                            ];
+
+                            for (tab_id, ic, lbl) in nav_items {
+                                let selected = state.options_tab == tab_id;
+                                let btn_rect = Rect::from_min_size(
+                                    ui.cursor().min,
+                                    Vec2::new((sb_w - 16.0).max(36.0), 36.0),
+                                );
+                                let resp = ui.allocate_rect(btn_rect, Sense::click());
+                                if resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                let (bg, border, fg) = if selected {
+                                    (pal.accent_soft, pal.accent_border, pal.accent_on_soft)
+                                } else if resp.hovered() {
+                                    (pal.surface_elevated, Color32::TRANSPARENT, pal.on_surface)
+                                } else {
+                                    (
+                                        Color32::TRANSPARENT,
+                                        Color32::TRANSPARENT,
+                                        pal.on_surface_muted,
+                                    )
+                                };
+                                ui.painter().rect(
+                                    btn_rect,
+                                    CornerRadius::same(8),
+                                    bg,
+                                    Stroke::new(1.0, border),
+                                    StrokeKind::Inside,
+                                );
+                                paint_glyph(
+                                    ui.painter(),
+                                    Pos2::new(btn_rect.left() + 18.0, btn_rect.center().y),
+                                    ic,
+                                    18.0,
+                                    fg,
+                                );
+
+                                let label_alpha = (1.0 - t_anim * 1.4).clamp(0.0, 1.0);
+                                if label_alpha > 0.02 {
+                                    ui.painter().text(
+                                        Pos2::new(btn_rect.left() + 36.0, btn_rect.center().y),
+                                        egui::Align2::LEFT_CENTER,
+                                        lbl,
+                                        semibold(12.5),
+                                        fg.gamma_multiply(label_alpha),
+                                    );
+                                }
+                                if resp.clicked() {
+                                    state.options_tab = tab_id;
+                                    state.color_picker_state.open = false;
+                                }
+                                if compact_now {
+                                    resp.on_hover_text(lbl);
+                                }
+                                ui.add_space(4.0);
+                            }
+                        });
+                    },
+                );
+
+                // Panel derecho con scroll
+                let content_w = ui.available_width().max(200.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(content_w, body_h),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        egui::Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
+                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            egui::ScrollArea::vertical()
+                                .id_salt("ftp_opts_content_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| match state.options_tab {
+                                    OptionsTab::Appearance => {
+                                        render_appearance_section(state, ui, pal);
+                                    }
+                                    OptionsTab::System => {
+                                        render_system_section(state, ui, pal);
+                                    }
+                                    OptionsTab::Exclusions => {
+                                        render_exclusions_section(state, ui, pal);
+                                    }
+                                    OptionsTab::About => {
+                                        render_about_section(ui, pal);
+                                    }
+                                });
+                        });
+                    },
+                );
+            });
+
+            render_hsv_color_popover(state, ui, pal);
+        });
+
+    close_clicked
+}
+
+fn render_appearance_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
+    section_header(ui, pal, "APARIENCIA");
+
+    let win_hex = read_windows_accent_hex();
+    let win_acc_on = state.config.use_windows_accent;
+
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+
+            // 1. Tema con control segmentado (Claro · Oscuro · Sistema)
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Tema")
+                        .font(semibold(14.0))
+                        .color(pal.on_surface),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    egui::Frame::new()
+                        .fill(pal.surface)
+                        .stroke(Stroke::new(1.0, pal.outline))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(2))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let choices = [
+                                    ("system", Icon::Contrast, "Sistema"),
+                                    ("dark", Icon::Moon, "Oscuro"),
+                                    ("light", Icon::Sun, "Claro"),
+                                ];
+                                for (mode_k, ic, lbl) in choices {
+                                    let active = state.config.theme_mode == mode_k;
+                                    let fg = if active {
+                                        pal.on_accent
+                                    } else {
+                                        pal.on_surface_muted
+                                    };
+                                    let lbl_gal = ui.painter().layout_no_wrap(
+                                        lbl.to_string(),
+                                        FontId::proportional(11.0),
+                                        fg,
+                                    );
+                                    let w = (lbl_gal.size().x + 34.0).max(66.0);
+                                    let (r, resp) =
+                                        ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
+                                    if resp.hovered() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    if active {
+                                        ui.painter().rect_filled(
+                                            r,
+                                            CornerRadius::same(8),
+                                            pal.accent,
+                                        );
+                                    }
+                                    paint_glyph(
+                                        ui.painter(),
+                                        Pos2::new(r.left() + 14.0, r.center().y),
+                                        ic,
+                                        14.0,
+                                        fg,
+                                    );
+                                    ui.painter().galley(
+                                        Pos2::new(
+                                            r.left() + 24.0,
+                                            r.center().y - lbl_gal.size().y * 0.5,
+                                        ),
+                                        lbl_gal,
+                                        fg,
+                                    );
+                                    if resp.clicked() {
+                                        state.config.theme_mode = mode_k.to_string();
+                                        state.config.save();
+                                    }
+                                }
+                            });
+                        });
+                });
+            });
+
+            ui.add_space(10.0);
+            paint_divider(ui, pal);
+            ui.add_space(10.0);
+
+            // 2. Color de acento de Windows (chip hex + switch)
+            let row_w = ui.available_width();
+            let mut toggle_win_acc = false;
+            ui.allocate_ui_with_layout(
+                Vec2::new(row_w, 36.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(
+                            RichText::new("Color de acento de Windows")
+                                .font(semibold(13.5))
+                                .color(pal.on_surface),
+                        );
+                        ui.label(
+                            RichText::new("Usa automáticamente el acento del sistema")
+                                .size(11.5)
+                                .color(pal.on_surface_muted),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if toggle_switch(ui, pal, win_acc_on, "Usar color de acento de Windows") {
+                            toggle_win_acc = true;
+                        }
+                        ui.add_space(8.0);
+                        let (wr, wg, wb) = parse_hex_rgb(&win_hex);
+                        paint_color_hex_chip(ui, pal, Color32::from_rgb(wr, wg, wb), &win_hex);
+                    });
+                },
+            );
+            if toggle_win_acc {
+                state.config.use_windows_accent = !state.config.use_windows_accent;
+                state.config.save();
+            }
+
+            ui.add_space(10.0);
+            paint_divider(ui, pal);
+            ui.add_space(10.0);
+
+            // 3. Color personalizado (PaletteStripConfig del componente color-picker con ícono Lucide)
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Color personalizado")
+                        .size(12.5)
+                        .color(pal.on_surface_muted),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.horizontal(|ui| {
+                        let strip_config = PaletteStripConfig {
+                            source: PaletteStripSource::Presets(vec![
+                                "#3B82F6".to_string(),
+                                "#EF4444".to_string(),
+                                "#10B981".to_string(),
+                                "#8B5CF6".to_string(),
+                                "#EC4899".to_string(),
+                                "#F59E0B".to_string(),
+                            ]),
+                            max_items: 6,
+                            orientation: StripOrientation::Horizontal,
+                            trigger_position: TriggerPosition::End,
+                            trigger_icon: PickerIcon::font_glyph(Icon::Pipette.unicode(), Some("icons")),
+                            item_size: 26.0,
+                            spacing: 6.0,
+                            item_shape: SwatchShape::Circle,
+                            corner_radius: 8,
+                            outline: SwatchOutlineMode::OnLowContrast,
+                            active_tint: !win_acc_on,
+                        };
+                        let cp_pal = to_color_picker_palette(pal);
+                        let cur_hex = if win_acc_on {
+                            ""
+                        } else {
+                            state.config.custom_accent_hex.as_str()
+                        };
+                        match render_color_palette_strip(
+                            ui,
+                            &cp_pal,
+                            cur_hex,
+                            &strip_config,
+                            &mut state.color_picker_state,
+                        ) {
+                            PaletteStripAction::Selected(hex) => {
+                                state.config.use_windows_accent = false;
+                                state.config.custom_accent_hex = hex.clone();
+                                state.accent_hex_buf = hex;
+                                state.color_picker_state.open = false;
+                                state.config.save();
+                            }
+                            PaletteStripAction::TogglePicker(_) => {
+                                if state.color_picker_state.open {
+                                    state
+                                        .color_picker_state
+                                        .load_hex(&state.config.custom_accent_hex);
+                                }
+                            }
+                            PaletteStripAction::None => {}
+                        }
+                    });
+                });
+            });
+        });
+}
+
+fn render_system_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
+    section_header(ui, pal, "INICIO Y SEGUNDO PLANO");
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            if setting_toggle_row(
+                ui,
+                pal,
+                "Abrir en segundo plano al iniciar Windows",
+                "Inicia minimizado en la bandeja del sistema y activa los shareds con Auto-iniciar.",
+                state.autostart_enabled,
+            ) {
+                let next = !state.autostart_enabled;
+                state.set_autostart(next);
+            }
+            ui.add_space(10.0);
+            paint_divider(ui, pal);
+            ui.add_space(10.0);
+            if setting_toggle_row(
+                ui,
+                pal,
+                "Minimizar a la bandeja al cerrar",
+                "Al pulsar × la ventana se oculta y los shareds siguen activos en segundo plano.",
+                state.config.minimize_to_tray_on_close,
+            ) {
+                state.config.minimize_to_tray_on_close = !state.config.minimize_to_tray_on_close;
+                state.config.save();
+            }
+        });
+}
+
+enum TokenRowAction {
+    None,
+    Save(String),
+    Clear,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_masked_token_row(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    title: &str,
+    hint: &str,
+    current_val: &str,
+    system_hint: Option<&str>,
+    editing: &mut bool,
+    new_buf: &mut String,
+) -> TokenRowAction {
+    let mut action = TokenRowAction::None;
+    let has_token = !current_val.trim().is_empty();
+
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(
+                RichText::new(title)
+                    .font(semibold(13.0))
+                    .color(pal.on_surface),
+            );
+            let (status_text, status_color) = if has_token {
+                (mask_token(current_val), pal.on_surface_muted)
+            } else if let Some(sys) = system_hint {
+                (sys.to_string(), pal.on_surface_muted)
+            } else {
+                (mask_token(current_val), pal.outline_variant)
+            };
+            ui.label(
+                RichText::new(status_text)
+                    .monospace()
+                    .size(11.5)
+                    .color(status_color),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if has_token {
+                if small_danger_btn(ui, pal, "Borrar", 64.0, 26.0) {
+                    *editing = false;
+                    new_buf.clear();
+                    action = TokenRowAction::Clear;
+                }
+                ui.add_space(6.0);
+            }
+            let btn_lbl = if *editing {
+                "Cancelar"
+            } else if has_token {
+                "Cambiar"
+            } else {
+                "Agregar"
+            };
+            if small_secondary_btn(ui, pal, btn_lbl, 74.0, 26.0) {
+                *editing = !*editing;
+                new_buf.clear();
+            }
+        });
+    });
+
+    if *editing {
+        ui.add_space(8.0);
+        let row_w = ui.available_width();
+        let save_w = 78.0;
+        let gap = 8.0;
+        let input_w = (row_w - save_w - gap).max(120.0);
+        ui.horizontal(|ui| {
+            styled_password_input(ui, pal, new_buf, input_w, 30.0, hint);
+            ui.add_space(gap);
+            if small_accent_btn(ui, pal, "Guardar", save_w, 30.0) {
+                let clean = new_buf.trim().to_string();
+                if !clean.is_empty() {
+                    *editing = false;
+                    new_buf.clear();
+                    action = TokenRowAction::Save(clean);
+                }
+            }
+        });
+    }
+
+    action
+}
+
+fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
+    section_header(ui, pal, "TOKENS Y CREDENCIALES");
+    let w = ui.available_width();
+
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            let iw = (w - 26.0).max(160.0);
+            ui.set_width(iw);
+
+            // 1. GitHub Gist Token
+            let gh_cur = state.github_token_buf.clone();
+            match render_masked_token_row(
+                ui,
+                pal,
+                "GitHub Gist",
+                "Pega tu nuevo token (permiso 'gist')",
+                &gh_cur,
+                None,
+                &mut state.editing_github_token,
+                &mut state.new_github_token_buf,
+            ) {
+                TokenRowAction::Save(tok) => {
+                    let _ = AppConfig::save_github_token(&tok);
+                    state.github_token_buf = tok;
+                }
+                TokenRowAction::Clear => {
+                    let _ = AppConfig::save_github_token("");
+                    state.github_token_buf.clear();
+                }
+                TokenRowAction::None => {}
+            }
+
+            ui.add_space(10.0);
+            paint_divider(ui, pal);
+            ui.add_space(10.0);
+
+            // 2. Cloudflare Named Tunnel Token
+            let cf_cur = state.config.cf_named_token.clone();
+            match render_masked_token_row(
+                ui,
+                pal,
+                "Cloudflare Named Tunnel",
+                "Token o nombre de túnel de cloudflared",
+                &cf_cur,
+                None,
+                &mut state.editing_cf_token,
+                &mut state.new_cf_token_buf,
+            ) {
+                TokenRowAction::Save(tok) => {
+                    state.config.cf_named_token = tok.clone();
+                    state.cf_named_buf = tok;
+                    state.config.save();
+                }
+                TokenRowAction::Clear => {
+                    state.config.cf_named_token.clear();
+                    state.cf_named_buf.clear();
+                    state.config.save();
+                }
+                TokenRowAction::None => {}
+            }
+
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Dominio público (Cloudflare Named Tunnel)")
+                    .size(11.5)
+                    .color(pal.on_surface_muted),
+            );
+            ui.add_space(4.0);
+            let dom_w = ui.available_width();
+            if styled_singleline_input(
+                ui,
+                pal,
+                &mut state.cf_named_domain_buf,
+                dom_w,
+                30.0,
+                "Public Hostname configurado en Zero Trust",
+            )
+            .changed()
+            {
+                state.config.cf_named_domain = state.cf_named_domain_buf.trim().to_string();
+                state.config.save();
+            }
+
+            ui.add_space(10.0);
+            paint_divider(ui, pal);
+            ui.add_space(10.0);
+
+            // 3. ngrok Authtoken
+            let ngrok_cur = state.config.ngrok_authtoken.clone();
+            match render_masked_token_row(
+                ui,
+                pal,
+                "ngrok Authtoken",
+                "Authtoken de tu cuenta ngrok",
+                &ngrok_cur,
+                None,
+                &mut state.editing_ngrok_token,
+                &mut state.new_ngrok_token_buf,
+            ) {
+                TokenRowAction::Save(tok) => {
+                    state.config.ngrok_authtoken = tok;
+                    state.config.save();
+                }
+                TokenRowAction::Clear => {
+                    state.config.ngrok_authtoken.clear();
+                    state.config.save();
+                }
+                TokenRowAction::None => {}
+            }
+
+            ui.add_space(10.0);
+            paint_divider(ui, pal);
+            ui.add_space(10.0);
+
+            // 4. Pinggy Token
+            let pinggy_cur = state.config.pinggy_token.clone();
+            match render_masked_token_row(
+                ui,
+                pal,
+                "Pinggy Token (opcional)",
+                "Token de acceso para subdominio fijo",
+                &pinggy_cur,
+                None,
+                &mut state.editing_pinggy_token,
+                &mut state.new_pinggy_token_buf,
+            ) {
+                TokenRowAction::Save(tok) => {
+                    state.config.pinggy_token = tok;
+                    state.config.save();
+                }
+                TokenRowAction::Clear => {
+                    state.config.pinggy_token.clear();
+                    state.config.save();
+                }
+                TokenRowAction::None => {}
+            }
+        });
+
+    ui.add_space(14.0);
+    section_header(ui, pal, "EXCLUSIONES Y LÍMITE DE TEXTO");
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            let iw = (w - 26.0).max(160.0);
+            ui.set_width(iw);
+            ui.label(
+                RichText::new("Carpetas y archivos excluidos por defecto (separados por coma o salto de línea):")
+                    .size(11.5)
+                    .color(pal.on_surface_muted),
+            );
+            ui.add_space(6.0);
+            egui::Frame::new()
+                .fill(pal.surface)
+                .stroke(Stroke::new(1.0, pal.outline))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_width((iw - 22.0).max(120.0));
+                    ui.add(
+                        egui::TextEdit::multiline(&mut state.exclusions_buf)
+                            .desired_rows(3)
+                            .desired_width(f32::INFINITY)
+                            .font(egui::FontId::monospace(12.0))
+                            .text_color(pal.on_surface)
+                            .hint_text(".git, node_modules, .env, ...")
+                            .frame(egui::Frame::NONE),
+                    );
+                });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Tamaño máximo por archivo de texto (KB):")
+                        .size(12.0)
+                        .color(pal.on_surface_muted),
+                );
+                ui.add_space(6.0);
+                styled_singleline_input(ui, pal, &mut state.max_kb_buf, 76.0, 28.0, "500");
+            });
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if small_secondary_btn(ui, pal, "Restaurar", 92.0, 30.0) {
+                    state.config.reset_exclusions();
+                    state.exclusions_buf = AppState::format_exclusions_buf(
+                        &state.config.ignored_dirs,
+                        &state.config.ignored_files,
+                    );
+                    state.max_kb_buf = (state.config.max_file_bytes / 1024).to_string();
+                    state.config.save();
+                    state.sync_shared_rules();
+                    state.refresh_selected_tree();
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if small_accent_btn(ui, pal, "Guardar cambios", 124.0, 30.0) {
+                        let mut seen = std::collections::HashSet::new();
+                        let mut unified = Vec::new();
+                        for part in state.exclusions_buf.split([',', '\n', '\r']) {
+                            let trimmed = part.trim();
+                            if !trimmed.is_empty() && seen.insert(trimmed.to_lowercase()) {
+                                unified.push(trimmed.to_string());
+                            }
+                        }
+                        state.config.ignored_dirs = unified;
+                        state.config.ignored_files.clear();
+                        state.exclusions_buf = AppState::format_exclusions_buf(
+                            &state.config.ignored_dirs,
+                            &state.config.ignored_files,
+                        );
+                        if let Ok(kb) = state.max_kb_buf.trim().parse::<u64>() {
+                            if kb > 0 {
+                                state.config.max_file_bytes = kb * 1024;
+                            }
+                        }
+                        let pending_tok = state.new_github_token_buf.trim().to_string();
+                        if !pending_tok.is_empty() {
+                            let _ = AppConfig::save_github_token(&pending_tok);
+                            state.github_token_buf = pending_tok;
+                            state.new_github_token_buf.clear();
+                            state.editing_github_token = false;
+                        }
+                        state.config.save();
+                        state.sync_shared_rules();
+                        state.refresh_selected_tree();
+                    }
+                });
+            });
+        });
+}
+
+fn render_about_section(ui: &mut egui::Ui, pal: &ThemePalette) {
+    section_header(ui, pal, "ACERCA DE");
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new("FTP for AI")
+                    .font(semibold(16.0))
+                    .color(pal.on_surface),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(format!(
+                    "Versión {} · Rust + egui 0.37 + axum",
+                    env!("CARGO_PKG_VERSION")
+                ))
+                .monospace()
+                .size(11.5)
+                .color(pal.on_surface_muted),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(
+                    "Servidor HTTP local embebido, gestor de túneles, GitHub Gist y compartidos multi-carpeta con control de acceso y árbol interactivo.",
+                )
+                .size(12.0)
+                .color(pal.on_surface_muted),
+            );
+        });
+}
+
+fn to_color_picker_palette(pal: &ThemePalette) -> ColorPickerPalette {
+    ColorPickerPalette {
+        is_dark: pal.is_dark,
+        surface: pal.surface,
+        surface_card: pal.surface_card,
+        surface_elevated: pal.surface_elevated,
+        on_surface: pal.on_surface,
+        on_surface_muted: pal.on_surface_muted,
+        outline: pal.outline,
+        outline_variant: pal.outline_variant,
+        accent: pal.accent,
+        on_accent: pal.on_accent,
+        accent_soft: pal.accent_soft,
+        accent_on_soft: pal.accent_on_soft,
+        accent_border: pal.accent_border,
+        has_low_surface_contrast: color_picker::is_low_surface_contrast(
+            pal.accent,
+            pal.surface_card,
+        ),
+    }
+}
+
+fn render_hsv_color_popover(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
+    let config = ColorPickerConfig {
+        show_title: true,
+        show_reset: true,
+        show_close: false,
+        close_style: CloseButtonStyle::Neutral,
+        reset_style: ResetButtonStyle::IconAndText,
+        icons: ColorPickerIcons {
+            reset: PickerIcon::font_glyph(Icon::RotateCw.unicode(), Some("icons")),
+            close: PickerIcon::font_glyph(Icon::X.unicode(), Some("icons")),
+        },
+        panel_shape: PanelShape::Panel2D,
+        color_model: PickerColorModel::Hsv,
+        gamut: ColorGamut::Rgb,
+        panel_2d_height: 108.0,
+        min_height: None,
+        info_fields: InfoFieldsConfig {
+            hex: true,
+            rgb: true,
+            cmyk: false,
+            lab: false,
+        },
+        info_style: ColorInfoStyle::Detailed,
+        rgb_layout: RgbLayout::Single,
+        surface_contrast_protection: true,
+        adaptive_contrast: false,
+        show_contrast_preview: true,
+        contrast_preview_items: ContrastPreviewItems {
+            button: true,
+            switch: true,
+            pill: true,
+        },
+        contrast_preview_pill_icon: PickerIcon::font_glyph(Icon::Palette.unicode(), Some("icons")),
+        contrast_status_style: ContrastStatusStyle::Badge,
+        fonts: ColorPickerFonts::default(),
+        multicolor: false,
+        max_gradient_colors: 5,
+        show_gradient_accent: true,
+        show_recents: true,
+        hide_recents_when_empty: false,
+        recents_count: RecentsCountMode::AutoFit { rows: 1 },
+        recents_style: RecentsStyle::Stacked,
+        recents_shape: SwatchShape::Circle,
+        swatch_shape: SwatchShape::RoundedRect,
+        swatch_outline: SwatchOutlineMode::OnLowContrast,
+        swatch_size: None,
+        buttons_style: ActionButtonsStyle::EqualFullWidth,
+        buttons_gap: 6.0,
+        buttons_height: None,
+        buttons_width: None,
+        buttons_split_edges: false,
+        select_all_on_input_click: true,
+        close_on_click_outside: true,
+        popover_align: PopoverHorizontalAlign::Left,
+        popover_placement: PopoverVerticalPlacement::Auto,
+        corners: CornerRadiiConfig {
+            card: 10,
+            sv_panel: 8,
+            hue_bar: 7,
+            swatch: 8,
+            recents: 6,
+            inputs: 8,
+            buttons: 8,
+        },
+    };
+
+    let cp_pal = to_color_picker_palette(pal);
+    let labels = ColorPickerLabels::es();
+
+    if let ColorPickerAction::Applied(final_hex) = cp_render_hsv_color_popover(
+        ui,
+        &mut state.color_picker_state,
+        &cp_pal,
+        &labels,
+        &config,
+    ) {
+        state.config.use_windows_accent = false;
+        state.config.custom_accent_hex = final_hex.clone();
+        state.accent_hex_buf = final_hex;
+        state.config.save();
+    }
+}

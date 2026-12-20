@@ -1,0 +1,25 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod config;
+mod core;
+mod platform;
+mod ui;
+
+fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let start_in_background = args
+        .iter()
+        .any(|arg| arg == "--background" || arg == "--minimized");
+
+    let screenshot_dir = args
+        .windows(2)
+        .find(|w| w[0] == "--capture-screenshots")
+        .map(|w| std::path::PathBuf::from(&w[1]));
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let handle = rt.handle().clone();
+    let initial_visible = screenshot_dir.is_some() || !start_in_background;
+    ui::run_app(handle, initial_visible, screenshot_dir)
+}
