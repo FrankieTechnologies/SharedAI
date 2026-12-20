@@ -899,34 +899,6 @@ fn render_cred_accordion_body(
     );
 }
 
-fn worker_icon_btn(
-    ui: &mut egui::Ui,
-    pal: &ThemePalette,
-    icon: Icon,
-    tip: &str,
-    danger: bool,
-) -> bool {
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        let bg = if danger {
-            pal.red_soft
-        } else {
-            pal.surface_elevated
-        };
-        ui.painter().rect_filled(r, CornerRadius::same(6), bg);
-    }
-    let fg = if resp.hovered() && danger {
-        pal.red_disconnect
-    } else if resp.hovered() {
-        pal.accent
-    } else {
-        pal.on_surface_muted
-    };
-    paint_glyph(ui.painter(), r.center(), icon, 14.0, fg);
-    resp.on_hover_text(tip).clicked()
-}
-
 fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
     section_header(ui, pal, "OPCIONES DE EXPOSICIÓN");
     let w = ui.available_width();
@@ -1339,14 +1311,17 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                                     .fill(pal.surface_card)
                                     .stroke(Stroke::new(1.0, pal.accent_border))
                                     .corner_radius(CornerRadius::same(8))
-                                    .inner_margin(Margin::symmetric(10, 8))
+                                    .inner_margin(Margin::symmetric(8, 8))
                                     .show(ui, |ui| {
-                                        let ew = (bw - 22.0).max(120.0);
+                                        let ew = (bw - 16.0).max(120.0);
                                         ui.set_width(ew);
                                         ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 0.0;
                                             let name_w = 112.0;
-                                            let btns_w = 60.0;
-                                            let url_w = (ew - name_w - btns_w - 12.0).max(100.0);
+                                            let gap = 4.0;
+                                            let btn_w = 28.0;
+                                            let url_w =
+                                                (ew - name_w - btn_w * 2.0 - gap * 3.0).max(100.0);
                                             styled_singleline_input(
                                                 ui,
                                                 pal,
@@ -1355,7 +1330,7 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                                                 28.0,
                                                 "Nombre",
                                             );
-                                            ui.add_space(4.0);
+                                            ui.add_space(gap);
                                             styled_singleline_input(
                                                 ui,
                                                 pal,
@@ -1364,39 +1339,44 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                                                 28.0,
                                                 "https://mi-worker.subdominio.workers.dev",
                                             );
-                                            ui.add_space(4.0);
-                                            let (ok_r, ok_resp) = ui.allocate_exact_size(
-                                                Vec2::splat(26.0),
+                                            ui.add_space(gap);
+                                            if accent_icon_btn(
+                                                ui,
+                                                pal,
+                                                Icon::Check,
+                                                "Guardar cambios",
+                                                btn_w,
+                                                28.0,
+                                            ) {
+                                                commit_edit = Some(idx);
+                                            }
+                                            ui.add_space(gap);
+                                            let (cx_r, cx_resp) = ui.allocate_exact_size(
+                                                Vec2::splat(btn_w),
                                                 Sense::click(),
                                             );
-                                            if ok_resp.hovered() {
+                                            if cx_resp.hovered() {
                                                 ui.ctx().set_cursor_icon(
                                                     egui::CursorIcon::PointingHand,
                                                 );
+                                                ui.painter().rect_filled(
+                                                    cx_r,
+                                                    CornerRadius::same(6),
+                                                    pal.surface_elevated,
+                                                );
                                             }
-                                            ui.painter().rect_filled(
-                                                ok_r,
-                                                CornerRadius::same(6),
-                                                pal.accent,
-                                            );
                                             paint_glyph(
                                                 ui.painter(),
-                                                ok_r.center(),
-                                                Icon::Check,
-                                                14.0,
-                                                pal.on_accent,
-                                            );
-                                            if ok_resp.on_hover_text("Guardar cambios").clicked() {
-                                                commit_edit = Some(idx);
-                                            }
-                                            ui.add_space(4.0);
-                                            if worker_icon_btn(
-                                                ui,
-                                                pal,
+                                                cx_r.center(),
                                                 Icon::X,
-                                                "Cancelar",
-                                                false,
-                                            ) {
+                                                14.0,
+                                                if cx_resp.hovered() {
+                                                    pal.accent
+                                                } else {
+                                                    pal.on_surface_muted
+                                                },
+                                            );
+                                            if cx_resp.on_hover_text("Cancelar").clicked() {
                                                 cancel_edit = true;
                                             }
                                         });
