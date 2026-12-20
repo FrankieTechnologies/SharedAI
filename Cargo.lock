@@ -1444,6 +1444,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_extras",
+ "flate2",
  "globset",
  "lucide-icons",
  "mime_guess",

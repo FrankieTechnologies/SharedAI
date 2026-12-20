@@ -1,5 +1,7 @@
 pub mod gist;
 pub mod mcp;
+pub mod mcp_docs;
+pub mod mcp_ext;
 pub mod mcp_tools;
 pub mod scanner;
 pub mod server;

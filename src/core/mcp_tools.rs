@@ -1,4 +1,5 @@
 use crate::core::mcp::{McpProfile, McpRuntimeState};
+use crate::core::{mcp_docs, mcp_ext};
 use globset::Glob;
 use regex::RegexBuilder;
 use serde_json::{json, Value};
@@ -242,6 +243,265 @@ pub fn list_tools_json(auto_approve: bool) -> Value {
             }),
             mutating_ro,
         ),
+        tool_def(
+            "read_files",
+            "Read several files at once (supports text files, PDF, DOCX, and XLSX).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "paths": {
+                        "type": "array",
+                        "items": { "type": "string" }
+                    },
+                    "max_lines_per_file": { "type": "number" }
+                },
+                "required": ["paths"]
+            }),
+            true,
+        ),
+        tool_def(
+            "write_files",
+            "Create or overwrite several text files at once inside the project folder.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": { "type": "string" },
+                                "content": { "type": "string" }
+                            },
+                            "required": ["path", "content"]
+                        }
+                    }
+                },
+                "required": ["files"]
+            }),
+            mutating_ro,
+        ),
+        tool_def(
+            "read_document",
+            "Extract structured content from native PDF (pages/text), DOCX (Markdown or headings outline), or XLSX/XLSM (sheet list, cell ranges like A1:D20, or cell search) without external dependencies.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "mode": { "type": "string", "description": "Optional: 'outline' for DOCX headings, 'sheets' for XLSX sheet list." },
+                    "sheet": { "type": "string", "description": "Optional XLSX sheet name or 1-based index." },
+                    "range": { "type": "string", "description": "Optional XLSX cell range like 'A1:D20'." },
+                    "query": { "type": "string", "description": "Optional substring to search across XLSX cells." },
+                    "start_page": { "type": "number" },
+                    "end_page": { "type": "number" },
+                    "max_chars": { "type": "number" }
+                },
+                "required": ["path"]
+            }),
+            true,
+        ),
+        tool_def(
+            "write_document",
+            "Create native Office/PDF documents (.docx, .xlsx, .pdf) inside the project folder without external dependencies.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "title": { "type": "string" },
+                    "content": { "type": "string", "description": "Markdown/text content for .docx or .pdf." },
+                    "sheets": {
+                        "type": "array",
+                        "description": "Array of { name, rows } objects for .xlsx."
+                    },
+                    "rows": {
+                        "type": "array",
+                        "description": "2D array of rows for single-sheet .xlsx."
+                    }
+                },
+                "required": ["path"]
+            }),
+            mutating_ro,
+        ),
+        tool_def(
+            "start_search",
+            "Start a paginated search session across project files and return a search_id plus the first page of matches.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "path": { "type": "string" },
+                    "regex": { "type": "boolean" },
+                    "case_insensitive": { "type": "boolean" },
+                    "file_pattern": { "type": "string" },
+                    "page_size": { "type": "number" }
+                },
+                "required": ["query"]
+            }),
+            true,
+        ),
+        tool_def(
+            "get_more_search_results",
+            "Fetch a paginated slice of results from an active search_id created by start_search.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "search_id": { "type": "string" },
+                    "offset": { "type": "number" },
+                    "limit": { "type": "number" }
+                },
+                "required": ["search_id"]
+            }),
+            true,
+        ),
+        tool_def(
+            "stop_search",
+            "Release memory for a paginated search session created by start_search.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "search_id": { "type": "string" }
+                },
+                "required": ["search_id"]
+            }),
+            true,
+        ),
+        tool_def(
+            "start_job",
+            "Start a long-running or interactive background command (dev server, watcher, Python/Node/SQLite REPL). Requires Enable Shell.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string" }
+                },
+                "required": ["command"]
+            }),
+            mutating_ro,
+        ),
+        tool_def(
+            "interact_with_process",
+            "Send stdin input to a running interactive background job and read paginated output (supports negative offset for tailing).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string" },
+                    "input": { "type": "string" },
+                    "send_newline": { "type": "boolean" },
+                    "wait_ms": { "type": "number" },
+                    "offset": { "type": "number" },
+                    "limit": { "type": "number" }
+                },
+                "required": ["job_id", "input"]
+            }),
+            mutating_ro,
+        ),
+        tool_def(
+            "job_status",
+            "Check a background job status and paginated output (supports negative offset to tail recent lines).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string" },
+                    "offset": { "type": "number" },
+                    "limit": { "type": "number" }
+                },
+                "required": ["job_id"]
+            }),
+            true,
+        ),
+        tool_def(
+            "stop_job",
+            "Stop and terminate a running background job by job_id.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string" }
+                },
+                "required": ["job_id"]
+            }),
+            mutating_ro,
+        ),
+        tool_def(
+            "list_jobs",
+            "List all running and recent background jobs.",
+            json!({ "type": "object", "properties": {} }),
+            true,
+        ),
+        tool_def(
+            "list_processes",
+            "List running OS processes with PID, name, memory (MB), and command line.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "filter": { "type": "string" },
+                    "limit": { "type": "number" }
+                }
+            }),
+            true,
+        ),
+        tool_def(
+            "kill_process",
+            "Terminate an OS process by PID (requires Enable Shell; refuses PID 1 or this server process).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "pid": { "type": "number" }
+                },
+                "required": ["pid"]
+            }),
+            mutating_ro,
+        ),
+        tool_def(
+            "get_recent_tool_calls",
+            "Inspect recent MCP tool-call history for this profile (optionally filter by tool_name or errors_only).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "tool_name": { "type": "string" },
+                    "errors_only": { "type": "boolean" },
+                    "limit": { "type": "number" }
+                }
+            }),
+            true,
+        ),
+        tool_def(
+            "git_blame",
+            "Run git blame on a jailed file (optionally sliced by start_line/end_line).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "start_line": { "type": "number" },
+                    "end_line": { "type": "number" }
+                },
+                "required": ["path"]
+            }),
+            true,
+        ),
+        tool_def(
+            "git_show",
+            "Inspect a git commit or ref safely (defaults to HEAD; pass stat_only: true for summary without full diff).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "rev": { "type": "string" },
+                    "stat_only": { "type": "boolean" }
+                }
+            }),
+            true,
+        ),
+        tool_def(
+            "fetch_url",
+            "Fetch an https:// URL with strict SSRF protection (blocks localhost/private/link-local IPs) and 25s timeout.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string" },
+                    "max_chars": { "type": "number" }
+                },
+                "required": ["url"]
+            }),
+            true,
+        ),
     ];
     json!({ "tools": tools })
 }
@@ -337,6 +597,41 @@ pub fn execute_tool(
             }
         }
         "execute_command" => tool_execute_command(profile, runtime, args),
+        "read_files" => tool_read_files(profile, args),
+        "write_files" => tool_write_files(profile, args),
+        "read_document" => {
+            let raw = args
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or("Falta el parámetro 'path'.")?;
+            let path = resolve_path(profile, raw, false)?;
+            mcp_docs::read_document(&path, args)
+        }
+        "write_document" => {
+            if profile.read_only {
+                return Err("Modo solo lectura activo: escritura bloqueada.".to_string());
+            }
+            let raw = args
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or("Falta el parámetro 'path'.")?;
+            let path = resolve_path(profile, raw, true)?;
+            mcp_docs::write_document(&path, args)
+        }
+        "start_search" => mcp_ext::tool_start_search(profile, args),
+        "get_more_search_results" => mcp_ext::tool_get_more_search_results(args),
+        "stop_search" => mcp_ext::tool_stop_search(args),
+        "start_job" => mcp_ext::tool_start_job(profile, args),
+        "interact_with_process" => mcp_ext::tool_interact_with_process(profile, args),
+        "job_status" => mcp_ext::tool_job_status(args),
+        "stop_job" => mcp_ext::tool_stop_job(args),
+        "list_jobs" => mcp_ext::tool_list_jobs(),
+        "list_processes" => mcp_ext::tool_list_processes(args),
+        "kill_process" => mcp_ext::tool_kill_process(profile, args),
+        "get_recent_tool_calls" => tool_get_recent_tool_calls(profile, runtime, args),
+        "git_blame" => tool_git_blame(profile, args),
+        "git_show" => tool_git_show(profile, args),
+        "fetch_url" => mcp_ext::tool_fetch_url(args),
         other => Err(format!("Herramienta desconocida: {other}")),
     }
 }
@@ -467,6 +762,184 @@ fn resolve_path(profile: &McpProfile, raw: &str, for_write: bool) -> Result<Path
         return Err("Escritura bloqueada dentro de .git.".to_string());
     }
     Ok(checked)
+}
+
+pub(crate) fn resolve_path_pub(
+    profile: &McpProfile,
+    raw: &str,
+    for_write: bool,
+) -> Result<PathBuf, String> {
+    resolve_path(profile, raw, for_write)
+}
+
+pub(crate) fn collect_files_pub(
+    profile: &McpProfile,
+    root: &Path,
+    _base: &Path,
+    out: &mut Vec<PathBuf>,
+    max_files: usize,
+) {
+    let root_canon = project_root_canon(profile);
+    let collected = collect_files(root, max_files, profile, root_canon.as_deref());
+    out.extend(collected);
+}
+
+fn tool_read_files(profile: &McpProfile, args: &Value) -> Result<String, String> {
+    let paths = args
+        .get("paths")
+        .and_then(|v| v.as_array())
+        .ok_or("Falta el parámetro 'paths' (array de rutas).")?;
+    if paths.is_empty() {
+        return Err("La lista 'paths' está vacía.".to_string());
+    }
+    let max_lines = args
+        .get("max_lines_per_file")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(200)
+        .clamp(10, 2000) as usize;
+
+    let mut sections = Vec::new();
+    for item in paths.iter().take(20) {
+        let Some(p_str) = item.as_str() else { continue };
+        match resolve_path(profile, p_str, false) {
+            Err(e) => sections.push(format!("=== {p_str} ===\n[ERROR] {e}")),
+            Ok(abs) => {
+                let ext = abs
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if matches!(ext.as_str(), "pdf" | "docx" | "xlsx" | "xlsm") {
+                    match mcp_docs::read_document(&abs, &json!({ "max_chars": 12000 })) {
+                        Ok(txt) => sections.push(format!("=== {p_str} ===\n{txt}")),
+                        Err(e) => sections.push(format!("=== {p_str} ===\n[ERROR] {e}")),
+                    }
+                } else {
+                    let sub_args = json!({ "path": p_str, "start_line": 1, "end_line": max_lines });
+                    match tool_read_file(profile, &sub_args) {
+                        Ok(txt) => sections.push(format!("=== {p_str} ===\n{txt}")),
+                        Err(e) => sections.push(format!("=== {p_str} ===\n[ERROR] {e}")),
+                    }
+                }
+            }
+        }
+    }
+    Ok(sections.join("\n\n"))
+}
+
+fn tool_write_files(profile: &McpProfile, args: &Value) -> Result<String, String> {
+    if profile.read_only {
+        return Err("Modo solo lectura activo: escritura bloqueada.".to_string());
+    }
+    let files = args
+        .get("files")
+        .and_then(|v| v.as_array())
+        .ok_or("Falta el parámetro 'files' (array de { path, content }).")?;
+    if files.is_empty() {
+        return Err("La lista 'files' está vacía.".to_string());
+    }
+    let mut results = Vec::new();
+    for entry in files.iter().take(50) {
+        let path_str = entry
+            .get("path")
+            .and_then(|v| v.as_str())
+            .ok_or("Cada elemento en 'files' requiere 'path'.")?;
+        let content = entry
+            .get("content")
+            .and_then(|v| v.as_str())
+            .ok_or("Cada elemento en 'files' requiere 'content'.")?;
+        let abs = resolve_path(profile, path_str, true)?;
+        if let Some(parent) = abs.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("No se pudo crear directorio para {path_str}: {e}"))?;
+        }
+        fs::write(&abs, content).map_err(|e| format!("Error escribiendo {path_str}: {e}"))?;
+        results.push(format!("OK {path_str} ({} bytes)", content.len()));
+    }
+    Ok(results.join("\n"))
+}
+
+fn tool_get_recent_tool_calls(
+    profile: &McpProfile,
+    runtime: &McpRuntimeState,
+    args: &Value,
+) -> Result<String, String> {
+    let filter_tool = args
+        .get("tool_name")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let errors_only = args
+        .get("errors_only")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let limit = args
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(30)
+        .clamp(1, 100) as usize;
+
+    let calls = runtime.recent_calls_for(&profile.id);
+    let mut lines = Vec::new();
+    for c in calls.into_iter().rev() {
+        if errors_only && c.ok {
+            continue;
+        }
+        if let Some(ref f) = filter_tool {
+            if !c.tool.to_ascii_lowercase().contains(f) {
+                continue;
+            }
+        }
+        let st = if c.ok { "OK" } else { "ERR" };
+        lines.push(format!("[{}] {} {} ({}ms)", c.time, st, c.tool, c.ms));
+        if lines.len() >= limit {
+            break;
+        }
+    }
+    if lines.is_empty() {
+        return Ok("Sin llamadas registradas con ese filtro.".to_string());
+    }
+    Ok(lines.join("\n"))
+}
+
+fn tool_git_blame(profile: &McpProfile, args: &Value) -> Result<String, String> {
+    let raw = args
+        .get("path")
+        .and_then(|v| v.as_str())
+        .ok_or("Falta el parámetro 'path'.")?;
+    let abs = resolve_path(profile, raw, false)?;
+    let mut cmd_args = vec!["blame".to_string(), "--date=short".to_string()];
+    if let (Some(s), Some(e)) = (
+        args.get("start_line").and_then(|v| v.as_u64()),
+        args.get("end_line").and_then(|v| v.as_u64()),
+    ) {
+        cmd_args.push("-L".to_string());
+        cmd_args.push(format!("{},{}", s.max(1), e.max(s.max(1))));
+    }
+    cmd_args.push("--".to_string());
+    cmd_args.push(abs.to_string_lossy().to_string());
+    let refs: Vec<&str> = cmd_args.iter().map(|s| s.as_str()).collect();
+    tool_git(profile, &refs)
+}
+
+fn tool_git_show(profile: &McpProfile, args: &Value) -> Result<String, String> {
+    let rev = args
+        .get("rev")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("HEAD");
+    if rev.starts_with('-') {
+        return Err("Referencia git inválida.".to_string());
+    }
+    let stat_only = args
+        .get("stat_only")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if stat_only {
+        tool_git(profile, &["show", "--stat", rev])
+    } else {
+        tool_git(profile, &["show", rev])
+    }
 }
 
 fn tool_read_file(profile: &McpProfile, args: &Value) -> Result<String, String> {

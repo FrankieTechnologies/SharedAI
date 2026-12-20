@@ -13,6 +13,7 @@ color-picker = { path = "../../TEMPLATES/color-picker" }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts"] }
 egui = "0.37"
 egui_extras = { version = "0.37", features = ["svg"] }
+flate2 = "1.0"
 globset = "0.4"
 lucide-icons = "1.94"
 mime_guess = "2.0"
