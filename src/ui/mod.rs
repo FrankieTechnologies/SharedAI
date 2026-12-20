@@ -337,16 +337,6 @@ impl eframe::App for SharedxAiApp {
                 g.last_visuals_pal = Some(pal);
             }
 
-            let dwm_key = (pal.is_dark, pal.outline);
-            if g.last_dwm_key != Some(dwm_key) {
-                apply_win32_dwm_to_title(
-                    APP_TITLE,
-                    (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-                    pal.is_dark,
-                );
-                g.last_dwm_key = Some(dwm_key);
-            }
-
             if !g.tray_open {
                 g.last_dwm_tray_key = None;
                 g.tray_paint_stage = 0;
@@ -417,16 +407,8 @@ impl eframe::App for SharedxAiApp {
                 if g.last_visuals_pal != Some(pal_now) {
                     apply_egui_visuals(ctx, &pal_now);
                     g.last_visuals_pal = Some(pal_now);
-                    let dwm_key = (pal_now.is_dark, pal_now.outline);
-                    if g.last_dwm_key != Some(dwm_key) {
-                        apply_win32_dwm_to_title(
-                            APP_TITLE,
-                            (pal_now.outline.r(), pal_now.outline.g(), pal_now.outline.b()),
-                            pal_now.is_dark,
-                        );
-                        g.last_dwm_key = Some(dwm_key);
-                    }
                     ctx.request_repaint();
+                    ctx.request_repaint_of(opt_id);
                     if g.tray_open {
                         ctx.request_repaint_of(ViewportId::from_hash_of(TRAY_VIEWPORT_ID));
                     }
@@ -489,5 +471,19 @@ impl eframe::App for SharedxAiApp {
         let is_screenshot_mode = self.screenshot_runner.is_some();
         let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
         render_main_viewport(&mut g, &ctx, ui, is_screenshot_mode);
+        let pal = g.palette();
+        let dwm_key = (pal.is_dark, pal.outline);
+        let need_dwm = g.last_dwm_key != Some(dwm_key);
+        if need_dwm {
+            g.last_dwm_key = Some(dwm_key);
+        }
+        drop(g);
+        if need_dwm {
+            apply_win32_dwm_to_title(
+                APP_TITLE,
+                (pal.outline.r(), pal.outline.g(), pal.outline.b()),
+                pal.is_dark,
+            );
+        }
     }
 }

@@ -73,15 +73,6 @@ pub fn render_options_viewport(core: &Arc<Mutex<AppState>>, ui: &mut egui::Ui) {
         if need_vis {
             g.last_opts_visuals_pal = Some(pal);
         }
-        let dwm_key = (pal.is_dark, pal.outline);
-        if g.last_dwm_opts_key != Some(dwm_key) {
-            g.last_dwm_opts_key = Some(dwm_key);
-            apply_win32_dwm_to_title(
-                OPTIONS_WIN_TITLE,
-                (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-                pal.is_dark,
-            );
-        }
         (pal, need_vis)
     };
     if needs_vis_before {
@@ -91,35 +82,32 @@ pub fn render_options_viewport(core: &Arc<Mutex<AppState>>, ui: &mut egui::Ui) {
 
     let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
     let close_clicked = render_options_chrome(&mut g, &ctx, ui, &pal, true);
-    let pal_after = g.palette();
-    let pal_changed = pal_after != pal;
-    if pal_changed {
-        let dwm_key = (pal_after.is_dark, pal_after.outline);
-        g.last_opts_visuals_pal = Some(pal_after);
+    let dwm_key = (pal.is_dark, pal.outline);
+    let need_dwm_now = g.last_dwm_opts_key != Some(dwm_key);
+    if need_dwm_now {
         g.last_dwm_opts_key = Some(dwm_key);
     }
+    let pal_after = g.palette();
+    let pal_changed = pal_after != pal;
     if close_clicked {
         g.settings_open = false;
         g.color_picker_state.open = false;
     }
     drop(g);
 
+    if need_dwm_now {
+        apply_win32_dwm_to_title(
+            OPTIONS_WIN_TITLE,
+            (pal.outline.r(), pal.outline.g(), pal.outline.b()),
+            pal.is_dark,
+        );
+    }
     if close_clicked {
         hide_window_win32(OPTIONS_WIN_TITLE);
         ctx.request_repaint_of(ViewportId::ROOT);
     }
     if pal_changed {
         apply_egui_visuals(&ctx, &pal_after);
-        apply_win32_dwm_to_title(
-            OPTIONS_WIN_TITLE,
-            (
-                pal_after.outline.r(),
-                pal_after.outline.g(),
-                pal_after.outline.b(),
-            ),
-            pal_after.is_dark,
-        );
-        ctx.request_discard("theme changed");
         ctx.request_repaint_of(ViewportId::ROOT);
         ctx.request_repaint();
     }
