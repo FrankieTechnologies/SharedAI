@@ -602,6 +602,21 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
     }
 }
 
+fn shared_fetch_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(25))
+                .redirect(reqwest::redirect::Policy::limited(5))
+                .user_agent("SharedAI-MCP/1.0")
+                .build()
+                .map_err(|e| format!("Error creando cliente HTTP: {e}"))
+        })
+        .as_ref()
+        .map_err(|e| e.clone())
+}
+
 pub fn tool_fetch_url(args: &Value) -> Result<String, String> {
     let url = args
         .get("url")
@@ -659,12 +674,7 @@ pub fn tool_fetch_url(args: &Value) -> Result<String, String> {
 
     let rt = tokio::runtime::Handle::current();
     rt.block_on(async move {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(25))
-            .redirect(reqwest::redirect::Policy::limited(5))
-            .user_agent("SharedAI-MCP/1.0")
-            .build()
-            .map_err(|e| format!("Error creando cliente HTTP: {e}"))?;
+        let client = shared_fetch_client()?;
         let resp = client
             .get(&url_owned)
             .send()

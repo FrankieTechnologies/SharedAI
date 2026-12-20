@@ -1,6 +1,6 @@
 use crate::config::{sanitize_session_name, AppConfig};
 use crate::core::gist::{
-    delete_gist, load_bundles, save_bundles, upload_folder_as_bundle, GistBundle,
+    delete_gist, load_bundles, save_bundles, upload_folder_as_bundle, GistBundle, GistUploadOpts,
 };
 use crate::core::mcp::{
     generate_mcp_token, generate_uuid_v4, load_mcp_profiles_on_startup, sanitize_extra_slug,
@@ -1057,16 +1057,16 @@ impl AppState {
 
         let tx = self.async_tx.clone();
         self.rt.spawn(async move {
-            let res = upload_folder_as_bundle(
-                &token,
-                &folder,
-                &subfolder,
-                patterns.as_deref(),
-                &rules,
+            let res = upload_folder_as_bundle(GistUploadOpts {
+                token: &token,
+                root: &folder,
+                subfolder: &subfolder,
+                patterns: patterns.as_deref(),
+                rules: &rules,
                 split_kb,
-                &desc,
+                description_base: &desc,
                 is_public,
-            )
+            })
             .await
             .map_err(|e| e.to_string());
             let _ = tx.send(AsyncUiResult::GistUploaded(res));

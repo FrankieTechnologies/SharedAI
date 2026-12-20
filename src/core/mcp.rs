@@ -198,8 +198,6 @@ pub fn save_mcp_profiles(profiles: &[McpProfile]) {
 
 #[derive(Clone, Debug)]
 struct OAuthClient {
-    #[allow(dead_code)]
-    client_id: String,
     redirect_uris: Vec<String>,
 }
 
@@ -587,7 +585,6 @@ pub fn mcp_router(
         // Loopback-only web panel per profile
         .route("/mcp-panel/{uuid}", get(mcp_panel_get))
         .route("/mcp-panel/{uuid}/state-sig", get(mcp_panel_state_sig))
-        .route("/mcp-panel/{uuid}/tree-html", get(mcp_panel_tree_html))
         .route("/mcp-panel/{uuid}/approve", post(mcp_panel_approve))
         .route("/mcp-panel/{uuid}/deny", post(mcp_panel_deny))
         .route("/mcp-panel/{uuid}/preset", post(mcp_panel_preset))
@@ -710,7 +707,6 @@ async fn oauth_register(
         clients.insert(
             client_id.clone(),
             OAuthClient {
-                client_id: client_id.clone(),
                 redirect_uris: body.redirect_uris.clone(),
             },
         );
@@ -1363,24 +1359,6 @@ async fn mcp_panel_get(
     render_mcp_dashboard(&st, &headers, &p, true)
 }
 
-async fn mcp_panel_tree_html(
-    State(st): State<McpAppState>,
-    AxumPath(uuid): AxumPath<String>,
-    headers: HeaderMap,
-) -> Response {
-    if !is_loopback_request(&headers) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let profile = {
-        let guard = st.registry.read().unwrap_or_else(|e| e.into_inner());
-        guard.iter().find(|p| p.id == uuid).cloned()
-    };
-    let Some(p) = profile else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    Html(render_web_tree_preview(&p)).into_response()
-}
-
 fn render_web_tree_preview(p: &McpProfile) -> String {
     let Some(ref root) = p.project_dir else {
         return "<p class='meta'>Asigna una carpeta para previsualizar y ocultar elementos del MCP.</p>".to_string();
@@ -1393,102 +1371,100 @@ fn render_web_tree_preview(p: &McpProfile) -> String {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| root.display().to_string());
 
-    let eye_svg = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><circle cx='12' cy='12' r='3'/></svg>";
-    let eye_off_svg = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><line x1='3' y1='3' x2='21' y2='21'/></svg>";
-    let dir_svg = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M3 6h6l2 2h10v11H3z'/></svg>";
-    let file_svg = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M6 3h8l4 4v14H6z'/></svg>";
+    const EYE_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><circle cx='12' cy='12' r='3'/></svg>";
+    const EYE_OFF_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><line x1='3' y1='3' x2='21' y2='21'/></svg>";
+    const DIR_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M3 6h6l2 2h10v11H3z'/></svg>";
+    const FILE_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M6 3h8l4 4v14H6z'/></svg>";
 
-    let mut rows = String::new();
-    let mut count = 0usize;
-    let max_rows = 120usize;
-
-    fn walk(
-        dir: &Path,
-        root: &Path,
-        depth: usize,
-        p: &McpProfile,
-        rows: &mut String,
-        count: &mut usize,
+    struct TreeWalkCtx<'a> {
+        root: &'a Path,
+        p: &'a McpProfile,
+        rows: String,
+        count: usize,
         max_rows: usize,
-        eye_svg: &str,
-        eye_off_svg: &str,
-        dir_svg: &str,
-        file_svg: &str,
-    ) {
-        if depth > 2 || *count >= max_rows {
-            return;
-        }
-        let Ok(rd) = fs::read_dir(dir) else { return };
-        let mut items: Vec<_> = rd.filter_map(|e| e.ok()).collect();
-        items.sort_by(|a, b| {
-            let ad = a.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            let bd = b.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            bd.cmp(&ad).then_with(|| {
-                a.file_name()
-                    .to_ascii_lowercase()
-                    .cmp(&b.file_name().to_ascii_lowercase())
-            })
-        });
-        for entry in items {
-            if *count >= max_rows {
-                break;
+    }
+
+    impl<'a> TreeWalkCtx<'a> {
+        fn walk(&mut self, dir: &Path, depth: usize) {
+            if depth > 2 || self.count >= self.max_rows {
+                return;
             }
-            let name = entry.file_name().to_string_lossy().to_string();
-            let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            if is_dir && matches!(name.as_str(), ".git" | "node_modules" | "target" | ".next" | "dist") {
-                continue;
-            }
-            let path = entry.path();
-            let Ok(rel) = path.strip_prefix(root) else {
-                continue;
-            };
-            let rel_posix = rel.to_string_lossy().replace('\\', "/");
-            let hidden = p.is_path_hidden(&rel_posix);
-            *count += 1;
-            let pad = depth * 18;
-            let label = if is_dir {
-                format!("{name}/")
-            } else {
-                name.clone()
-            };
-            let row_cls = if hidden { "trow hidden" } else { "trow" };
-            let btn_cls = if hidden { "eye-btn off" } else { "eye-btn on" };
-            let icon = if is_dir { dir_svg } else { file_svg };
-            let eye = if hidden { eye_off_svg } else { eye_svg };
-            let tip = if hidden { "Oculto para MCP (clic para mostrar)" } else { "Visible para MCP (clic para ocultar)" };
-            rows.push_str(&format!(
-                "<div class='{row_cls}' style='padding-left:{}px'>\
-                   <span class='tlabel'><span class='tic'>{icon}</span><span>{}</span></span>\
-                   <form method='POST' action='/mcp-panel/{}/toggle-hidden' style='margin:0;'>\
-                     <input type='hidden' name='path' value='{}'/>\
-                     <button type='submit' class='{btn_cls}' title='{tip}'>{eye}</button>\
-                   </form>\
-                 </div>",
-                8 + pad,
-                html_esc(&label),
-                html_esc(&p.id),
-                html_esc(&rel_posix)
-            ));
-            if is_dir && !hidden {
-                walk(
-                    &path, root, depth + 1, p, rows, count, max_rows, eye_svg, eye_off_svg, dir_svg, file_svg,
-                );
+            let Ok(rd) = fs::read_dir(dir) else { return };
+            let mut items: Vec<_> = rd.filter_map(|e| e.ok()).collect();
+            items.sort_by(|a, b| {
+                let ad = a.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                let bd = b.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                bd.cmp(&ad).then_with(|| {
+                    a.file_name()
+                        .to_ascii_lowercase()
+                        .cmp(&b.file_name().to_ascii_lowercase())
+                })
+            });
+            for entry in items {
+                if self.count >= self.max_rows {
+                    break;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                if is_dir && matches!(name.as_str(), ".git" | "node_modules" | "target" | ".next" | "dist") {
+                    continue;
+                }
+                let path = entry.path();
+                let Ok(rel) = path.strip_prefix(self.root) else {
+                    continue;
+                };
+                let rel_posix = rel.to_string_lossy().replace('\\', "/");
+                let hidden = self.p.is_path_hidden(&rel_posix);
+                self.count += 1;
+                let pad = depth * 18;
+                let label = if is_dir {
+                    format!("{name}/")
+                } else {
+                    name
+                };
+                let row_cls = if hidden { "trow hidden" } else { "trow" };
+                let btn_cls = if hidden { "eye-btn off" } else { "eye-btn on" };
+                let icon = if is_dir { DIR_SVG } else { FILE_SVG };
+                let eye = if hidden { EYE_OFF_SVG } else { EYE_SVG };
+                let tip = if hidden { "Oculto para MCP (clic para mostrar)" } else { "Visible para MCP (clic para ocultar)" };
+                self.rows.push_str(&format!(
+                    "<div class='{row_cls}' style='padding-left:{}px'>\
+                       <span class='tlabel'><span class='tic'>{icon}</span><span>{}</span></span>\
+                       <form method='POST' action='/mcp-panel/{}/toggle-hidden' style='margin:0;'>\
+                         <input type='hidden' name='path' value='{}'/>\
+                         <button type='submit' class='{btn_cls}' title='{tip}'>{eye}</button>\
+                       </form>\
+                     </div>",
+                    8 + pad,
+                    html_esc(&label),
+                    html_esc(&self.p.id),
+                    html_esc(&rel_posix)
+                ));
+                if is_dir && !hidden {
+                    self.walk(&path, depth + 1);
+                }
             }
         }
     }
 
-    walk(
-        root, root, 0, p, &mut rows, &mut count, max_rows, eye_svg, eye_off_svg, dir_svg, file_svg,
-    );
-    if rows.is_empty() {
-        rows.push_str("<div class='meta' style='padding:8px;'>La carpeta está vacía.</div>");
+    let mut ctx = TreeWalkCtx {
+        root,
+        p,
+        rows: String::new(),
+        count: 0,
+        max_rows: 120,
+    };
+    ctx.walk(root, 0);
+    if ctx.rows.is_empty() {
+        ctx.rows.push_str("<div class='meta' style='padding:8px;'>La carpeta está vacía.</div>");
     }
     format!(
         "<div class='tree-box'>\
-           <div class='tree-root'><span class='tic'>{dir_svg}</span><strong>{}/</strong></div>\
-           {rows}\
+           <div class='tree-root'><span class='tic'>{DIR_SVG}</span><strong>{}/</strong></div>\
+           {}\
          </div>",
-        html_esc(&root_name)
+        html_esc(&root_name),
+        ctx.rows
     )
 }
 

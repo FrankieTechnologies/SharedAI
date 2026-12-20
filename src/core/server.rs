@@ -238,14 +238,14 @@ fn extract_creds_from_request(
 
 enum AuthOutcome {
     Allowed {
-        share: SharedFolder,
+        share: Box<SharedFolder>,
         root_canon: PathBuf,
-        profile: Option<AccessProfile>,
+        profile: Option<Box<AccessProfile>>,
         used_query_user: Option<String>,
         used_query_key: Option<String>,
     },
     NeedPassword {
-        share: SharedFolder,
+        share: Box<SharedFolder>,
         wrong_attempt: bool,
     },
     Forbidden,
@@ -274,7 +274,7 @@ fn resolve_share_and_auth(
     if !share.requires_password() {
         share.req_count = share.req_count.saturating_add(1);
         return AuthOutcome::Allowed {
-            share: share.clone(),
+            share: Box::new(share.clone()),
             root_canon,
             profile: None,
             used_query_user: None,
@@ -289,10 +289,10 @@ fn resolve_share_and_auth(
             creds.username.as_deref(),
             creds.password.as_deref(),
         ) {
-            let prof_cloned = prof_opt.cloned();
+            let prof_cloned = prof_opt.cloned().map(Box::new);
             share.req_count = share.req_count.saturating_add(1);
             return AuthOutcome::Allowed {
-                share: share.clone(),
+                share: Box::new(share.clone()),
                 root_canon,
                 profile: prof_cloned,
                 used_query_user: query_user
@@ -303,13 +303,13 @@ fn resolve_share_and_auth(
             };
         }
         return AuthOutcome::NeedPassword {
-            share: share.clone(),
+            share: Box::new(share.clone()),
             wrong_attempt: true,
         };
     }
 
     AuthOutcome::NeedPassword {
-        share: share.clone(),
+        share: Box::new(share.clone()),
         wrong_attempt: false,
     }
 }
@@ -487,7 +487,7 @@ async fn get_bundle(
     } else {
         match safe_resolve(&root_canon, &q.dir) {
             Some(p) if p.is_dir() => {
-                if share.is_path_hidden(&root_canon, &p, &rules, profile.as_ref()) {
+                if share.is_path_hidden(&root_canon, &p, &rules, profile.as_deref()) {
                     return (StatusCode::NOT_FOUND, "Subcarpeta no encontrada.").into_response();
                 }
                 p
@@ -501,7 +501,7 @@ async fn get_bundle(
         &base_dir,
         &rules,
         &share,
-        profile.as_ref(),
+        profile.as_deref(),
     );
     (
         [(
@@ -588,11 +588,11 @@ async fn serve_file(
     };
     let rel_posix = to_posix_rel(&root_canon, &fpath);
     let rules = state.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
-    if !fpath.is_file() || share.is_path_hidden(&root_canon, &fpath, &rules, profile.as_ref()) {
+    if !fpath.is_file() || share.is_path_hidden(&root_canon, &fpath, &rules, profile.as_deref()) {
         return (StatusCode::NOT_FOUND, "Archivo no encontrado.").into_response();
     }
 
-    if attachment && !share.is_download_allowed_for(&rel_posix, profile.as_ref()) {
+    if attachment && !share.is_download_allowed_for(&rel_posix, profile.as_deref()) {
         return (
             StatusCode::FORBIDDEN,
             "La descarga de este archivo está desactivada.",
@@ -888,11 +888,11 @@ async fn serve_zip_folder(
     let rules = state.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
     if !target.is_dir()
         || (target != root_canon
-            && share.is_path_hidden(&root_canon, &target, &rules, profile.as_ref()))
+            && share.is_path_hidden(&root_canon, &target, &rules, profile.as_deref()))
     {
         return (StatusCode::NOT_FOUND, "Carpeta no encontrada.").into_response();
     }
-    if !share.is_download_allowed_for(&rel_posix, profile.as_ref()) {
+    if !share.is_download_allowed_for(&rel_posix, profile.as_deref()) {
         return (
             StatusCode::FORBIDDEN,
             "La descarga de esta carpeta está desactivada.",
@@ -918,7 +918,7 @@ async fn serve_zip_folder(
             &targets,
             &rules,
             &share,
-            profile.as_ref(),
+            profile.as_deref(),
         )
     })
     .await;
@@ -1040,7 +1040,7 @@ async fn download_zip_selected(
             &targets,
             &rules,
             &share,
-            profile.as_ref(),
+            profile.as_deref(),
         )
     })
     .await;
@@ -1370,7 +1370,7 @@ fn render_browse(
     let rel_posix = to_posix_rel(&root_canon, &target);
     if !target.exists()
         || (target != root_canon
-            && share.is_path_hidden(&root_canon, &target, &rules, profile.as_ref()))
+            && share.is_path_hidden(&root_canon, &target, &rules, profile.as_deref()))
     {
         return (StatusCode::NOT_FOUND, "Ruta no encontrada.").into_response();
     }
@@ -1428,7 +1428,7 @@ fn render_browse(
     };
 
     if target.is_file() {
-        let allow_dl = share.is_download_allowed_for(&rel_posix, profile.as_ref());
+        let allow_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
         let parent_rel = target
             .parent()
             .map(|p| to_posix_rel(&root_canon, p))
@@ -1539,7 +1539,7 @@ fn render_browse(
         .ok()
         .map(|rd| {
             rd.filter_map(|e| e.ok().map(|x| x.path()))
-                .filter(|p| !share.is_path_hidden(&root_canon, p, &rules, profile.as_ref()))
+                .filter(|p| !share.is_path_hidden(&root_canon, p, &rules, profile.as_deref()))
                 .collect()
         })
         .unwrap_or_default();
@@ -1559,7 +1559,7 @@ fn render_browse(
         })
     });
 
-    let allow_dir_dl = share.is_download_allowed_for(&rel_posix, profile.as_ref());
+    let allow_dir_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
     let mut downloadable_count = 0usize;
 
     let mut items_html = String::new();
@@ -1588,7 +1588,7 @@ fn render_browse(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let can_dl = allow_dir_dl && share.is_download_allowed_for(&entry_rel_posix, profile.as_ref());
+        let can_dl = allow_dir_dl && share.is_download_allowed_for(&entry_rel_posix, profile.as_deref());
         let (li_attrs, cb_html) = if can_dl {
             downloadable_count += 1;
             (

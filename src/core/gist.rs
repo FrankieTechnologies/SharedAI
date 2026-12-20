@@ -63,22 +63,42 @@ pub fn format_bundle_for_ai(bundle: &GistBundle) -> String {
     out
 }
 
-fn github_client() -> Result<Client> {
-    Ok(Client::builder()
-        .user_agent("FTP-for-AI-Rust")
-        .build()?)
+fn github_client() -> Result<&'static Client> {
+    static CLIENT: std::sync::OnceLock<std::result::Result<Client, String>> =
+        std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .user_agent("FTP-for-AI-Rust")
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
-pub async fn upload_folder_as_bundle(
-    token: &str,
-    root: &Path,
-    subfolder: &str,
-    patterns: Option<&[String]>,
-    rules: &ScanRules,
-    split_kb: Option<usize>,
-    description_base: &str,
-    is_public: bool,
-) -> Result<GistBundle> {
+pub struct GistUploadOpts<'a> {
+    pub token: &'a str,
+    pub root: &'a Path,
+    pub subfolder: &'a str,
+    pub patterns: Option<&'a [String]>,
+    pub rules: &'a ScanRules,
+    pub split_kb: Option<usize>,
+    pub description_base: &'a str,
+    pub is_public: bool,
+}
+
+pub async fn upload_folder_as_bundle(opts: GistUploadOpts<'_>) -> Result<GistBundle> {
+    let GistUploadOpts {
+        token,
+        root,
+        subfolder,
+        patterns,
+        rules,
+        split_kb,
+        description_base,
+        is_public,
+    } = opts;
     let target_root = if subfolder.trim().is_empty() {
         root.to_path_buf()
     } else {
