@@ -152,6 +152,11 @@ pub fn build_egui_visuals(pal: &ThemePalette) -> Visuals {
         Visuals::light()
     };
 
+    // Mantener constante `text_options` (alpha/gamma de texto) entre modo claro y oscuro evita
+    // que egui invalide y reconstruya el atlas de fuentes a mitad de un frame multi-viewport
+    // (lo que causaba letras faltantes temporales en la ventana principal al cambiar de tema).
+    visuals.text_options = Visuals::dark().text_options;
+
     visuals.panel_fill = pal.surface;
     visuals.window_fill = pal.surface_card;
     visuals.faint_bg_color = pal.surface_elevated;
@@ -210,13 +215,14 @@ pub fn default_scroll_style() -> egui::style::ScrollStyle {
 }
 
 pub fn apply_egui_visuals(ctx: &egui::Context, pal: &ThemePalette) {
-    ctx.set_theme(if pal.is_dark {
-        egui::ThemePreference::Dark
-    } else {
-        egui::ThemePreference::Light
-    });
     let visuals = build_egui_visuals(pal);
     let scroll = default_scroll_style();
+
+    ctx.set_theme(if pal.is_dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    });
 
     ctx.all_styles_mut(|style| {
         style.visuals = visuals.clone();

@@ -118,14 +118,22 @@ pub fn render_options_viewport(
             return;
         }
         let pal = g.palette();
+        let opts_pal_just_changed = g.last_opts_visuals_pal != Some(pal);
+        if opts_pal_just_changed {
+            g.last_opts_visuals_pal = Some(pal);
+        }
         let dwm_key = (pal.is_dark, pal.outline);
         if g.last_dwm_opts_key != Some(dwm_key) {
-            g.last_dwm_opts_key = Some(dwm_key);
-            apply_win32_dwm_to_title(
-                OPTIONS_WIN_TITLE,
-                (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-                pal.is_dark,
-            );
+            if opts_pal_just_changed && g.last_dwm_opts_key.is_some() {
+                opt_ctx.request_repaint();
+            } else {
+                g.last_dwm_opts_key = Some(dwm_key);
+                apply_win32_dwm_to_title(
+                    OPTIONS_WIN_TITLE,
+                    (pal.outline.r(), pal.outline.g(), pal.outline.b()),
+                    pal.is_dark,
+                );
+            }
         }
 
         let close_clicked = render_options_chrome(&mut g, &opt_ctx, ui, &pal, true);
@@ -545,6 +553,8 @@ fn render_appearance_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
             if toggle_win_acc {
                 state.config.use_windows_accent = !state.config.use_windows_accent;
                 state.config.save();
+                ui.ctx().request_repaint_of(ViewportId::ROOT);
+                ui.ctx().request_repaint();
             }
 
             ui.add_space(10.0);
@@ -599,6 +609,8 @@ fn render_appearance_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                                 state.accent_hex_buf = hex;
                                 state.color_picker_state.open = false;
                                 state.config.save();
+                                ui.ctx().request_repaint_of(ViewportId::ROOT);
+                                ui.ctx().request_repaint();
                             }
                             PaletteStripAction::TogglePicker(_) => {
                                 if state.color_picker_state.open {

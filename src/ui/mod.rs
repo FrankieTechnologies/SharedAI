@@ -329,7 +329,8 @@ impl eframe::App for SharedxAiApp {
             }
 
             let pal = g.palette();
-            if g.last_visuals_pal != Some(pal) {
+            let visuals_just_changed = g.last_visuals_pal != Some(pal);
+            if visuals_just_changed {
                 apply_egui_visuals(ctx, &pal);
                 g.last_visuals_pal = Some(pal);
                 ctx.request_repaint_of(ViewportId::ROOT);
@@ -343,12 +344,19 @@ impl eframe::App for SharedxAiApp {
 
             let dwm_key = (pal.is_dark, pal.outline);
             if g.last_dwm_key != Some(dwm_key) {
-                apply_win32_dwm_to_title(
-                    APP_TITLE,
-                    (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-                    pal.is_dark,
-                );
-                g.last_dwm_key = Some(dwm_key);
+                // Al cambiar de tema con la ventana ya visible, diferir 1 frame el borde DWM
+                // para que Windows no pinte la línea del nuevo tema antes de que OpenGL presente
+                // el framebuffer actualizado.
+                if visuals_just_changed && g.last_dwm_key.is_some() {
+                    ctx.request_repaint_of(ViewportId::ROOT);
+                } else {
+                    apply_win32_dwm_to_title(
+                        APP_TITLE,
+                        (pal.outline.r(), pal.outline.g(), pal.outline.b()),
+                        pal.is_dark,
+                    );
+                    g.last_dwm_key = Some(dwm_key);
+                }
             }
 
             if !g.tray_open {
