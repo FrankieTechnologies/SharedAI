@@ -586,6 +586,7 @@ pub fn mcp_router(
         )
         // Loopback-only web panel per profile
         .route("/mcp-panel/{uuid}", get(mcp_panel_get))
+        .route("/mcp-panel/{uuid}/state-sig", get(mcp_panel_state_sig))
         .route("/mcp-panel/{uuid}/tree-html", get(mcp_panel_tree_html))
         .route("/mcp-panel/{uuid}/approve", post(mcp_panel_approve))
         .route("/mcp-panel/{uuid}/deny", post(mcp_panel_deny))
@@ -1860,7 +1861,7 @@ fn render_mcp_dashboard(
          .scard.ok .sck{{border-color:#10b981;color:#34d399;background:rgba(16,185,129,.12);}}\
          .st{{font-size:13px;font-weight:700;color:#f3f0ef;margin-bottom:2px;}} .sd{{font-size:11.5px;color:#9ca3af;line-height:1.35;}}\
          @media(max-width:720px){{body{{padding:14px;}} .presets,.ggrid,.sbar{{grid-template-columns:1fr;}}}}\
-         </style></head><body>\
+         </style></head><body><div id='panel-root'>\
          <div class='top'>\
            <div>\
              <h1>{APP_NAME} MCP · {} {status_pill}</h1>\
@@ -1914,57 +1915,85 @@ fn render_mcp_dashboard(
              <button class='btn-sec' data-f='shell'>Shell</button>\
            </div>\
            <div class='tgrid' id='tgrid'>{tools_cards}</div>\
-         </div>\
+         </div></div>\
          <script>\
          (function(){{\
-           const cp=document.getElementById('cp-ep'), ep=document.getElementById('ep');\
-           if(cp&&ep){{ cp.addEventListener('click',()=>{{ navigator.clipboard.writeText(ep.textContent); cp.classList.add('copied'); setTimeout(()=>cp.classList.remove('copied'),1200); }}); }}\
-           const tokEl=document.getElementById('tok-val'), tokEye=document.getElementById('tok-eye'), cpTok=document.getElementById('cp-tok');\
-           let tokShown=false;\
-           if(tokEye&&tokEl){{ tokEye.addEventListener('click',()=>{{ tokShown=!tokShown; tokEl.textContent=tokShown?(tokEl.dataset.token||''):'••••••••••••••••••••••••••••••••'; }}); }}\
-           if(cpTok&&tokEl){{ cpTok.addEventListener('click',()=>{{ navigator.clipboard.writeText(tokEl.dataset.token||''); cpTok.classList.add('copied'); setTimeout(()=>cpTok.classList.remove('copied'),1200); }}); }}\
-           const treeLive=document.getElementById('tree-live');\
-           if(treeLive){{\
-             let lastHtml=treeLive.innerHTML;\
-             async function refreshTree(){{\
-               if(document.visibilityState!=='visible')return;\
-               try{{\
-                 const res=await fetch('/mcp-panel/{pid_esc}/tree-html',{{cache:'no-store'}});\
-                 if(!res.ok)return;\
-                 const html=await res.text();\
-                 if(html!==lastHtml){{\
-                   const prevBox=treeLive.querySelector('.tree-box');\
-                   const sc=prevBox?prevBox.scrollTop:0;\
-                   treeLive.innerHTML=html;\
-                   lastHtml=html;\
-                   const newBox=treeLive.querySelector('.tree-box');\
-                   if(newBox)newBox.scrollTop=sc;\
+           let tokShown=false, filt='all', searchVal='', lastSig=null, syncing=false;\
+           function bindAll(){{\
+             const cp=document.getElementById('cp-ep'), ep=document.getElementById('ep');\
+             if(cp&&ep){{ cp.addEventListener('click',()=>{{ navigator.clipboard.writeText(ep.textContent); cp.classList.add('copied'); setTimeout(()=>cp.classList.remove('copied'),1200); }}); }}\
+             const tokEl=document.getElementById('tok-val'), tokEye=document.getElementById('tok-eye'), cpTok=document.getElementById('cp-tok');\
+             if(tokEl){{ tokEl.textContent=tokShown?(tokEl.dataset.token||''):'••••••••••••••••••••••••••••••••'; }}\
+             if(tokEye&&tokEl){{ tokEye.addEventListener('click',()=>{{ tokShown=!tokShown; tokEl.textContent=tokShown?(tokEl.dataset.token||''):'••••••••••••••••••••••••••••••••'; }}); }}\
+             if(cpTok&&tokEl){{ cpTok.addEventListener('click',()=>{{ navigator.clipboard.writeText(tokEl.dataset.token||''); cpTok.classList.add('copied'); setTimeout(()=>cpTok.classList.remove('copied'),1200); }}); }}\
+             const root=document.getElementById('panel-root');\
+             if(root){{\
+               root.addEventListener('submit',async(ev)=>{{\
+                 const f=ev.target;\
+                 if(!f||!f.action)return;\
+                 if(f.action.includes('/toggle-hidden')||f.action.includes('/preset')||f.action.includes('/toggle')||f.action.includes('/approve')||f.action.includes('/deny')){{\
+                   ev.preventDefault();\
+                   const fd=new FormData(f);\
+                   const body=new URLSearchParams(fd);\
+                   await fetch(f.action,{{method:'POST',body,headers:{{'Content-Type':'application/x-www-form-urlencoded'}}}});\
+                   await syncPanel(true);\
                  }}\
-               }}catch(_e){{}}\
+               }});\
              }}\
-             treeLive.addEventListener('submit',async(ev)=>{{\
-               const f=ev.target;\
-               if(!f||!f.action||!f.action.includes('/toggle-hidden'))return;\
-               ev.preventDefault();\
-               const fd=new FormData(f);\
-               const body=new URLSearchParams(fd);\
-               await fetch(f.action,{{method:'POST',body,headers:{{'Content-Type':'application/x-www-form-urlencoded'}}}});\
-               refreshTree();\
-             }});\
-             setInterval(refreshTree,1500);\
+             const q=document.getElementById('tsearch'), cards=Array.from(document.querySelectorAll('.tcard')), btns=Array.from(document.querySelectorAll('[data-f]'));\
+             if(q){{ q.value=searchVal; }}\
+             btns.forEach(x=>x.classList.toggle('active',x.dataset.f===filt));\
+             function apply(){{\
+               searchVal=q?(q.value||''):'';\
+               const s=searchVal.toLowerCase();\
+               cards.forEach(c=>{{\
+                 const okCat=(filt==='all'||c.dataset.cat===filt);\
+                 const okTxt=!s||c.textContent.toLowerCase().includes(s);\
+                 c.style.display=(okCat&&okTxt)?'':'none';\
+               }});\
+             }}\
+             if(q){{ q.addEventListener('input',apply); }}\
+             btns.forEach(b=>b.addEventListener('click',()=>{{ btns.forEach(x=>x.classList.remove('active')); b.classList.add('active'); filt=b.dataset.f; apply(); }}));\
+             apply();\
            }}\
-           const q=document.getElementById('tsearch'), cards=Array.from(document.querySelectorAll('.tcard')), btns=Array.from(document.querySelectorAll('[data-f]'));\
-           let filt='all';\
-           function apply(){{\
-             const s=(q.value||'').toLowerCase();\
-             cards.forEach(c=>{{\
-               const okCat=(filt==='all'||c.dataset.cat===filt);\
-               const okTxt=!s||c.textContent.toLowerCase().includes(s);\
-               c.style.display=(okCat&&okTxt)?'':'none';\
-             }});\
+           async function syncPanel(force){{\
+             if(syncing||document.visibilityState!=='visible')return;\
+             const ae=document.activeElement;\
+             if(!force&&ae&&ae.tagName==='INPUT')return;\
+             syncing=true;\
+             try{{\
+               const r=await fetch('/mcp-panel/{pid_esc}/state-sig',{{cache:'no-store'}});\
+               if(!r.ok)return;\
+               const data=await r.json();\
+               if(lastSig===null&&!force){{ lastSig=data.sig; return; }}\
+               if(force||data.sig!==lastSig){{\
+                 const htmlRes=await fetch('/mcp-panel/{pid_esc}',{{cache:'no-store'}});\
+                 if(!htmlRes.ok)return;\
+                 const html=await htmlRes.text();\
+                 const doc=new DOMParser().parseFromString(html,'text/html');\
+                 const nextRoot=doc.getElementById('panel-root');\
+                 const curRoot=document.getElementById('panel-root');\
+                 if(nextRoot&&curRoot){{\
+                   const prevWinY=window.scrollY;\
+                   const prevTree=curRoot.querySelector('.tree-box');\
+                   const prevTreeY=prevTree?prevTree.scrollTop:0;\
+                   const prevGrid=document.getElementById('tgrid');\
+                   const prevGridY=prevGrid?prevGrid.scrollTop:0;\
+                   curRoot.innerHTML=nextRoot.innerHTML;\
+                   lastSig=data.sig;\
+                   bindAll();\
+                   const newTree=curRoot.querySelector('.tree-box');\
+                   if(newTree)newTree.scrollTop=prevTreeY;\
+                   const newGrid=document.getElementById('tgrid');\
+                   if(newGrid)newGrid.scrollTop=prevGridY;\
+                   window.scrollTo(0,prevWinY);\
+                 }}\
+               }}\
+             }}catch(_e){{}}finally{{ syncing=false; }}\
            }}\
-           q.addEventListener('input',apply);\
-           btns.forEach(b=>b.addEventListener('click',()=>{{ btns.forEach(x=>x.classList.remove('active')); b.classList.add('active'); filt=b.dataset.f; apply(); }}));\
+           bindAll();\
+           syncPanel(false);\
+           setInterval(()=>syncPanel(false),1200);\
          }})();\
          </script></body></html>",
         html_esc(&p.name),
@@ -1976,6 +2005,51 @@ fn render_mcp_dashboard(
         html_esc(&full_endpoint),
         html_esc(p.security_preset_label()),
     ))
+    .into_response()
+}
+
+async fn mcp_panel_state_sig(
+    State(st): State<McpAppState>,
+    AxumPath(uuid): AxumPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_loopback_request(&headers) {
+        return (StatusCode::FORBIDDEN, "Solo localhost.").into_response();
+    }
+    let Some(p) = find_profile_any(&st, None, &uuid) else {
+        return (StatusCode::NOT_FOUND, "Perfil no encontrado.").into_response();
+    };
+    let mut hidden: Vec<&String> = p.hidden_paths.iter().collect();
+    hidden.sort();
+    let hidden_joined: String = hidden.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("|");
+    let pub_url = st.runtime.public_url().unwrap_or_default();
+    let pending_len = st.runtime.list_pending_for(&p.id).len();
+    let hist_len = st.runtime.recent_calls_for(&p.id).len();
+    let folder_str = p
+        .project_dir
+        .as_ref()
+        .map(|d| d.display().to_string())
+        .unwrap_or_default();
+    let raw = format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        p.name,
+        p.active,
+        p.read_only,
+        p.enable_shell,
+        p.skip_jail,
+        p.auto_approve,
+        p.extra_slug,
+        p.req_count,
+        folder_str,
+        hidden_joined,
+        pub_url,
+        pending_len,
+        hist_len,
+    );
+    Json(json!({
+        "sig": sha256_hex(&raw),
+        "uptime": st.runtime.uptime_label(),
+    }))
     .into_response()
 }
 
