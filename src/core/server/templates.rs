@@ -143,15 +143,16 @@ const STYLE: &str = r#"
   .header > div { min-width: 0; max-width: 100%; }
   .header-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .path-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #141720; border: 1px solid #262c3a; border-radius: 10px; padding: 10px 16px; margin-bottom: 18px; }
-  .path-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-  .crumb { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #9ca3af; padding: 3px 6px; border-radius: 6px; transition: background 0.12s, color 0.12s; }
+  .path-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: nowrap; background: #141720; border: 1px solid #262c3a; border-radius: 10px; padding: 8px 14px; min-height: 44px; margin-bottom: 18px; }
+  .path-crumbs { display: flex; align-items: center; flex-wrap: nowrap; flex: 1; gap: 6px; min-width: 0; overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
+  .path-crumbs::-webkit-scrollbar { display: none; }
+  .crumb { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #9ca3af; padding: 3px 6px; border-radius: 6px; flex-shrink: 0; white-space: nowrap; transition: background 0.12s, color 0.12s; }
   a.crumb:hover { background: rgba(255,255,255,0.06); color: #f3f4f6; text-decoration: none; }
   .crumb.current { color: #ffffff; font-weight: 600; }
   .crumb svg { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.85; }
-  .crumb-sep { display: inline-flex; align-items: center; color: #6b7280; }
+  .crumb-sep { display: inline-flex; align-items: center; color: #6b7280; flex-shrink: 0; }
   .crumb-sep svg { width: 14px; height: 14px; }
-  .up-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: #60a5fa; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+  .up-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: #60a5fa; padding: 4px 8px; border-radius: 6px; white-space: nowrap; flex-shrink: 0; }
   .up-btn:hover { background: rgba(96,165,250,0.12); text-decoration: none; }
   .up-btn svg { width: 14px; height: 14px; }
   .view-switch { display: inline-flex; align-items: center; background: #1c1c1e; border: 1px solid #313030; border-radius: 8px; padding: 2px; gap: 2px; }
@@ -922,6 +923,19 @@ fn render_live_sync_script(state_url: &str, initial_sig: &str, view_kind: &str) 
            const viewKind = {kind_json};\
            let curSig = {sig_json};\
            let busy = false;\
+           function bindPathBar(){{\
+             const el = document.querySelector('.path-crumbs');\
+             if(!el) return;\
+             el.scrollLeft = el.scrollWidth;\
+             el.addEventListener('wheel', (e) => {{\
+               if(el.scrollWidth <= el.clientWidth) return;\
+               if(Math.abs(e.deltaY) > Math.abs(e.deltaX)){{\
+                 e.preventDefault();\
+                 el.scrollLeft += e.deltaY;\
+               }}\
+             }}, {{ passive: false }});\
+           }}\
+           bindPathBar();\
            async function refreshDom(){{\
              const res = await fetch(window.location.href, {{ cache: 'no-store', credentials: 'same-origin' }});\
              if(!res.ok){{ window.location.reload(); return; }}\
@@ -935,6 +949,7 @@ fn render_live_sync_script(state_url: &str, initial_sig: &str, view_kind: &str) 
              document.body.innerHTML = doc.body.innerHTML;\
              document.body.classList.toggle('grid-view', keepGrid);\
              document.body.classList.toggle('select-mode', keepSel);\
+             bindPathBar();\
              if(window.__sharedxaiBind) window.__sharedxaiBind();\
              if(keepSel && window.__sharedxaiSetSelect) window.__sharedxaiSetSelect(true);\
              window.scrollTo(0, y);\
