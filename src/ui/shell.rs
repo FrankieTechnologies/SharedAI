@@ -9,7 +9,7 @@ use crate::ui::tab_mcp_create::render_mcp_create_tab;
 use crate::ui::tab_mcp_profiles::render_mcp_profiles_tab;
 use crate::ui::tab_shares::render_shares_tab;
 use crate::ui::tab_tunnel::render_tunnel_tab;
-use crate::ui::theme::ThemePalette;
+use crate::ui::theme::{sync_ui_visuals, ThemePalette};
 use crate::ui::widgets::{paint_chrome_btn, paint_pill};
 use egui::{
     Align, Color32, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect, Sense, Stroke,
@@ -71,6 +71,7 @@ pub fn render_main_viewport(
     screenshot_mode: bool,
 ) {
     let pal = state.palette();
+    sync_ui_visuals(ui, &pal);
 
     egui::Frame::new()
         .fill(pal.surface)

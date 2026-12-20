@@ -145,12 +145,7 @@ pub fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
     (59, 130, 246)
 }
 
-pub fn apply_egui_visuals(ctx: &egui::Context, pal: &ThemePalette) {
-    ctx.set_theme(if pal.is_dark {
-        egui::ThemePreference::Dark
-    } else {
-        egui::ThemePreference::Light
-    });
+pub fn build_egui_visuals(pal: &ThemePalette) -> Visuals {
     let mut visuals = if pal.is_dark {
         Visuals::dark()
     } else {
@@ -191,26 +186,58 @@ pub fn apply_egui_visuals(ctx: &egui::Context, pal: &ThemePalette) {
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, pal.on_surface);
     visuals.widgets.active.corner_radius = CornerRadius::same(8);
 
+    visuals
+}
+
+pub fn default_scroll_style() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        floating: false,
+        bar_width: 6.0,
+        handle_min_length: 24.0,
+        bar_inner_margin: 4.0,
+        bar_outer_margin: 2.0,
+        floating_width: 5.0,
+        floating_allocated_width: 8.0,
+        dormant_background_opacity: 0.0,
+        dormant_handle_opacity: 0.35,
+        active_background_opacity: 0.14,
+        active_handle_opacity: 0.65,
+        interact_background_opacity: 0.25,
+        interact_handle_opacity: 0.85,
+        foreground_color: false,
+        ..Default::default()
+    }
+}
+
+pub fn apply_egui_visuals(ctx: &egui::Context, pal: &ThemePalette) {
+    ctx.set_theme(if pal.is_dark {
+        egui::ThemePreference::Dark
+    } else {
+        egui::ThemePreference::Light
+    });
+    let visuals = build_egui_visuals(pal);
+    let scroll = default_scroll_style();
+
     ctx.all_styles_mut(|style| {
         style.visuals = visuals.clone();
-        style.spacing.scroll = egui::style::ScrollStyle {
-            floating: false,
-            bar_width: 6.0,
-            handle_min_length: 24.0,
-            bar_inner_margin: 4.0,
-            bar_outer_margin: 2.0,
-            floating_width: 5.0,
-            floating_allocated_width: 8.0,
-            dormant_background_opacity: 0.0,
-            dormant_handle_opacity: 0.35,
-            active_background_opacity: 0.14,
-            active_handle_opacity: 0.65,
-            interact_background_opacity: 0.25,
-            interact_handle_opacity: 0.85,
-            foreground_color: false,
-            ..Default::default()
-        };
+        style.spacing.scroll = scroll;
     });
+}
+
+/// Sincroniza `ui.style_mut()` en el mismo pase actual para que `ScrollArea` y widgets nativos
+/// reflejen el cambio de tema/acento sin esperar al siguiente `begin_pass()`.
+pub fn sync_ui_visuals(ui: &mut egui::Ui, pal: &ThemePalette) {
+    let needs_sync = {
+        let vis = &ui.style().visuals;
+        vis.dark_mode != pal.is_dark
+            || vis.panel_fill != pal.surface
+            || vis.selection.stroke.color != pal.accent
+    };
+    if needs_sync {
+        let style = ui.style_mut();
+        style.visuals = build_egui_visuals(pal);
+        style.spacing.scroll = default_scroll_style();
+    }
 }
 
 fn srgb_to_linear(c: u8) -> f32 {

@@ -7,7 +7,7 @@ use crate::ui::icons::{
 };
 use crate::ui::state::{AppState, CredSection, OptionsTab};
 use crate::ui::tab_tunnel::{render_cf_worker_copy_js_btn, render_token_instructions_card};
-use crate::ui::theme::{apply_egui_visuals, parse_hex_rgb, ThemePalette};
+use crate::ui::theme::{apply_egui_visuals, parse_hex_rgb, sync_ui_visuals, ThemePalette};
 use crate::ui::widgets::{
     paint_chrome_btn, paint_color_hex_chip, paint_divider, setting_toggle_row, small_accent_btn,
     small_secondary_btn, styled_password_input, styled_singleline_input, toggle_switch,
@@ -87,6 +87,7 @@ pub fn render_options_viewport(core: &Arc<Mutex<AppState>>, ui: &mut egui::Ui) {
     if needs_vis_before {
         apply_egui_visuals(&ctx, &pal);
     }
+    sync_ui_visuals(ui, &pal);
 
     let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
     let close_clicked = render_options_chrome(&mut g, &ctx, ui, &pal, true);
@@ -118,6 +119,7 @@ pub fn render_options_viewport(core: &Arc<Mutex<AppState>>, ui: &mut egui::Ui) {
             ),
             pal_after.is_dark,
         );
+        ctx.request_discard("theme changed");
         ctx.request_repaint_of(ViewportId::ROOT);
         ctx.request_repaint();
     }
