@@ -691,6 +691,7 @@ fn render_masked_token_row(
     action
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_cred_accordion_header(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
@@ -698,22 +699,44 @@ fn render_cred_accordion_header(
     status: &str,
     configured: bool,
     expanded: bool,
+    is_first: bool,
+    is_last: bool,
 ) -> bool {
     let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 42.0), Sense::click());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let bg = if expanded || resp.hovered() {
-        pal.surface
-    } else {
-        Color32::TRANSPARENT
+    let row_radius = CornerRadius {
+        nw: if is_first { 10 } else { 0 },
+        ne: if is_first { 10 } else { 0 },
+        sw: if is_last && !expanded { 10 } else { 0 },
+        se: if is_last && !expanded { 10 } else { 0 },
     };
-    if bg != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
+    if expanded {
+        ui.painter()
+            .rect_filled(rect, row_radius, pal.accent_card_bg);
+        let bar_rect = Rect::from_min_max(
+            Pos2::new(rect.left() + 1.0, rect.top() + 8.0),
+            Pos2::new(rect.left() + 4.0, rect.bottom() - 8.0),
+        );
+        ui.painter()
+            .rect_filled(bar_rect, CornerRadius::same(2), pal.accent);
+    } else if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, row_radius, pal.surface_elevated);
+    }
+    if !is_first {
+        ui.painter().line_segment(
+            [
+                Pos2::new(rect.left() + 1.0, rect.top()),
+                Pos2::new(rect.right() - 1.0, rect.top()),
+            ],
+            Stroke::new(1.0, pal.outline),
+        );
     }
     ui.painter().circle_filled(
-        Pos2::new(rect.left() + 10.0, rect.center().y),
+        Pos2::new(rect.left() + 16.0, rect.center().y),
         3.5,
         if configured {
             pal.led_green
@@ -722,7 +745,7 @@ fn render_cred_accordion_header(
         },
     );
     ui.painter().text(
-        Pos2::new(rect.left() + 22.0, rect.center().y),
+        Pos2::new(rect.left() + 28.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         title,
         semibold(12.5),
@@ -730,7 +753,7 @@ fn render_cred_accordion_header(
     );
     paint_glyph(
         ui.painter(),
-        Pos2::new(rect.right() - 14.0, rect.center().y),
+        Pos2::new(rect.right() - 16.0, rect.center().y),
         if expanded {
             Icon::ChevronUp
         } else {
@@ -744,7 +767,7 @@ fn render_cred_accordion_header(
         },
     );
     ui.painter().text(
-        Pos2::new(rect.right() - 30.0, rect.center().y),
+        Pos2::new(rect.right() - 32.0, rect.center().y),
         egui::Align2::RIGHT_CENTER,
         status,
         FontId::proportional(11.0),
@@ -757,18 +780,77 @@ fn render_cred_accordion_header(
     resp.clicked()
 }
 
+fn render_cred_accordion_body(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    w: f32,
+    is_last: bool,
+    add_contents: impl FnOnce(&mut egui::Ui, f32),
+) {
+    let radius = CornerRadius {
+        nw: 0,
+        ne: 0,
+        sw: if is_last { 10 } else { 0 },
+        se: if is_last { 10 } else { 0 },
+    };
+    let inner_w = (w - 28.0).max(120.0);
+    let resp = egui::Frame::new()
+        .fill(pal.surface)
+        .corner_radius(radius)
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(inner_w);
+            add_contents(ui, inner_w);
+        });
+    let r = resp.response.rect;
+    ui.painter().line_segment(
+        [
+            Pos2::new(r.left() + 1.0, r.top()),
+            Pos2::new(r.right() - 1.0, r.top()),
+        ],
+        Stroke::new(1.0, pal.outline),
+    );
+}
+
+fn worker_icon_btn(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    icon: Icon,
+    tip: &str,
+    danger: bool,
+) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        let bg = if danger {
+            pal.red_soft
+        } else {
+            pal.surface_elevated
+        };
+        ui.painter().rect_filled(r, CornerRadius::same(6), bg);
+    }
+    let fg = if resp.hovered() && danger {
+        pal.red_disconnect
+    } else if resp.hovered() {
+        pal.accent
+    } else {
+        pal.on_surface_muted
+    };
+    paint_glyph(ui.painter(), r.center(), icon, 14.0, fg);
+    resp.on_hover_text(tip).clicked()
+}
+
 fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
     section_header(ui, pal, "TOKENS Y CREDENCIALES");
     let w = ui.available_width();
 
-    egui::Frame::new()
-        .fill(pal.surface_elevated)
-        .stroke(Stroke::new(1.0, pal.outline))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::same(10))
+    let list_resp = egui::Frame::new()
+        .fill(pal.surface_card)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::ZERO)
         .show(ui, |ui| {
-            let iw = (w - 22.0).max(160.0);
-            ui.set_width(iw);
+            ui.set_width(w);
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
 
             // 1. GitHub Gist
             let gh_cfg = !state.github_token_buf.trim().is_empty();
@@ -780,6 +862,8 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 if gh_cfg { "Configurado" } else { "Sin configurar" },
                 gh_cfg,
                 gh_open,
+                true,
+                false,
             ) {
                 state.expanded_cred_section = if gh_open {
                     None
@@ -788,34 +872,30 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 };
             }
             if state.expanded_cred_section == Some(CredSection::GitHubGist) {
-                ui.add_space(6.0);
-                let gh_cur = state.github_token_buf.clone();
-                match render_masked_token_row(
-                    ui,
-                    pal,
-                    "Token de GitHub Gist",
-                    "Pega tu nuevo token (permiso 'gist')",
-                    &gh_cur,
-                    None,
-                    &mut state.editing_github_token,
-                    &mut state.new_github_token_buf,
-                ) {
-                    TokenRowAction::Save(tok) => {
-                        let _ = AppConfig::save_github_token(&tok);
-                        state.github_token_buf = tok;
+                render_cred_accordion_body(ui, pal, w, false, |ui, _bw| {
+                    let gh_cur = state.github_token_buf.clone();
+                    match render_masked_token_row(
+                        ui,
+                        pal,
+                        "Token de GitHub Gist",
+                        "Pega tu nuevo token (permiso 'gist')",
+                        &gh_cur,
+                        None,
+                        &mut state.editing_github_token,
+                        &mut state.new_github_token_buf,
+                    ) {
+                        TokenRowAction::Save(tok) => {
+                            let _ = AppConfig::save_github_token(&tok);
+                            state.github_token_buf = tok;
+                        }
+                        TokenRowAction::Clear => {
+                            let _ = AppConfig::save_github_token("");
+                            state.github_token_buf.clear();
+                        }
+                        TokenRowAction::None => {}
                     }
-                    TokenRowAction::Clear => {
-                        let _ = AppConfig::save_github_token("");
-                        state.github_token_buf.clear();
-                    }
-                    TokenRowAction::None => {}
-                }
-                ui.add_space(6.0);
+                });
             }
-
-            ui.add_space(4.0);
-            paint_divider(ui, pal);
-            ui.add_space(4.0);
 
             // 2. Cloudflare Named Tunnel
             let cf_cfg = !state.config.cf_named_token.trim().is_empty();
@@ -834,6 +914,8 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 cf_status,
                 cf_cfg && !state.config.cf_named_domain.trim().is_empty(),
                 cf_open,
+                false,
+                false,
             ) {
                 state.expanded_cred_section = if cf_open {
                     None
@@ -842,57 +924,52 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 };
             }
             if state.expanded_cred_section == Some(CredSection::CloudflareNamed) {
-                ui.add_space(6.0);
-                let cf_cur = state.config.cf_named_token.clone();
-                match render_masked_token_row(
-                    ui,
-                    pal,
-                    "Token de Cloudflare Named Tunnel",
-                    "Token o nombre de túnel de cloudflared",
-                    &cf_cur,
-                    None,
-                    &mut state.editing_cf_token,
-                    &mut state.new_cf_token_buf,
-                ) {
-                    TokenRowAction::Save(tok) => {
-                        state.config.cf_named_token = tok.clone();
-                        state.cf_named_buf = tok;
+                render_cred_accordion_body(ui, pal, w, false, |ui, bw| {
+                    let cf_cur = state.config.cf_named_token.clone();
+                    match render_masked_token_row(
+                        ui,
+                        pal,
+                        "Token de Cloudflare Named Tunnel",
+                        "Token o nombre de túnel de cloudflared",
+                        &cf_cur,
+                        None,
+                        &mut state.editing_cf_token,
+                        &mut state.new_cf_token_buf,
+                    ) {
+                        TokenRowAction::Save(tok) => {
+                            state.config.cf_named_token = tok.clone();
+                            state.cf_named_buf = tok;
+                            state.config.save();
+                        }
+                        TokenRowAction::Clear => {
+                            state.config.cf_named_token.clear();
+                            state.cf_named_buf.clear();
+                            state.config.save();
+                        }
+                        TokenRowAction::None => {}
+                    }
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Dominio público (Public Hostname configurado en Zero Trust)")
+                            .size(11.5)
+                            .color(pal.on_surface_muted),
+                    );
+                    ui.add_space(4.0);
+                    if styled_singleline_input(
+                        ui,
+                        pal,
+                        &mut state.cf_named_domain_buf,
+                        bw,
+                        30.0,
+                        "Ej: share.tudominio.com",
+                    )
+                    .changed()
+                    {
+                        state.config.cf_named_domain = state.cf_named_domain_buf.trim().to_string();
                         state.config.save();
                     }
-                    TokenRowAction::Clear => {
-                        state.config.cf_named_token.clear();
-                        state.cf_named_buf.clear();
-                        state.config.save();
-                    }
-                    TokenRowAction::None => {}
-                }
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new("Dominio público (Public Hostname configurado en Zero Trust)")
-                        .size(11.5)
-                        .color(pal.on_surface_muted),
-                );
-                ui.add_space(4.0);
-                let dom_w = ui.available_width();
-                if styled_singleline_input(
-                    ui,
-                    pal,
-                    &mut state.cf_named_domain_buf,
-                    dom_w,
-                    30.0,
-                    "Ej: share.tudominio.com",
-                )
-                .changed()
-                {
-                    state.config.cf_named_domain = state.cf_named_domain_buf.trim().to_string();
-                    state.config.save();
-                }
-                ui.add_space(6.0);
+                });
             }
-
-            ui.add_space(4.0);
-            paint_divider(ui, pal);
-            ui.add_space(4.0);
 
             // 3. Cloudflare Workers
             let cw_count = state.config.cf_workers.len();
@@ -912,166 +989,367 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 &cw_status,
                 cw_cfg,
                 cw_open,
+                false,
+                false,
             ) {
                 state.expanded_cred_section = if cw_open {
                     None
                 } else {
                     Some(CredSection::CloudflareWorkers)
                 };
+                if cw_open {
+                    state.editing_cf_worker_idx = None;
+                }
             }
             if state.expanded_cred_section == Some(CredSection::CloudflareWorkers) {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new("Guarda tus URLs estáticas (*.workers.dev). Si agregas más de una, podrás elegirla desde un desplegable en el panel de Cloudflare Worker (Tailscale).")
-                        .size(11.0)
-                        .color(pal.on_surface_muted),
-                );
-                ui.add_space(8.0);
-
-                let active_url = state.config.cf_worker_url.trim().to_string();
-                let workers_snapshot = state.config.cf_workers.clone();
-                let mut select_url: Option<String> = None;
-                let mut remove_idx: Option<usize> = None;
-
-                if workers_snapshot.is_empty() {
+                render_cred_accordion_body(ui, pal, w, false, |ui, bw| {
                     ui.label(
-                        RichText::new("Aún no tienes Workers guardados.")
+                        RichText::new("Guarda tus URLs estáticas (*.workers.dev). Haz clic en una tarjeta para activarla.")
                             .size(11.0)
                             .color(pal.on_surface_muted),
                     );
-                } else {
-                    for (idx, entry) in workers_snapshot.iter().enumerate() {
-                        let is_active = entry.url.trim().eq_ignore_ascii_case(&active_url);
-                        egui::Frame::new()
-                            .fill(pal.surface)
-                            .stroke(Stroke::new(
-                                1.0,
-                                if is_active {
+                    ui.add_space(8.0);
+
+                    let active_url = state.config.cf_worker_url.trim().to_string();
+                    let workers_snapshot = state.config.cf_workers.clone();
+                    let mut select_url: Option<String> = None;
+                    let mut start_edit: Option<(usize, String, String)> = None;
+                    let mut commit_edit: Option<usize> = None;
+                    let mut cancel_edit = false;
+                    let mut remove_idx: Option<usize> = None;
+
+                    if workers_snapshot.is_empty() {
+                        ui.label(
+                            RichText::new("Aún no tienes Workers guardados.")
+                                .size(11.0)
+                                .color(pal.on_surface_muted),
+                        );
+                    } else {
+                        for (idx, entry) in workers_snapshot.iter().enumerate() {
+                            let is_active = entry.url.trim().eq_ignore_ascii_case(&active_url);
+                            let is_editing = state.editing_cf_worker_idx == Some(idx);
+
+                            if is_editing {
+                                egui::Frame::new()
+                                    .fill(pal.surface_card)
+                                    .stroke(Stroke::new(1.0, pal.accent_border))
+                                    .corner_radius(CornerRadius::same(8))
+                                    .inner_margin(Margin::symmetric(10, 8))
+                                    .show(ui, |ui| {
+                                        let ew = (bw - 22.0).max(120.0);
+                                        ui.set_width(ew);
+                                        ui.horizontal(|ui| {
+                                            let name_w = 112.0;
+                                            let btns_w = 60.0;
+                                            let url_w = (ew - name_w - btns_w - 12.0).max(100.0);
+                                            styled_singleline_input(
+                                                ui,
+                                                pal,
+                                                &mut state.edit_cf_worker_name_buf,
+                                                name_w,
+                                                28.0,
+                                                "Nombre",
+                                            );
+                                            ui.add_space(4.0);
+                                            styled_singleline_input(
+                                                ui,
+                                                pal,
+                                                &mut state.edit_cf_worker_url_buf,
+                                                url_w,
+                                                28.0,
+                                                "https://mi-worker.subdominio.workers.dev",
+                                            );
+                                            ui.add_space(4.0);
+                                            let (ok_r, ok_resp) = ui.allocate_exact_size(
+                                                Vec2::splat(26.0),
+                                                Sense::click(),
+                                            );
+                                            if ok_resp.hovered() {
+                                                ui.ctx().set_cursor_icon(
+                                                    egui::CursorIcon::PointingHand,
+                                                );
+                                            }
+                                            ui.painter().rect_filled(
+                                                ok_r,
+                                                CornerRadius::same(6),
+                                                pal.accent,
+                                            );
+                                            paint_glyph(
+                                                ui.painter(),
+                                                ok_r.center(),
+                                                Icon::Check,
+                                                14.0,
+                                                pal.on_accent,
+                                            );
+                                            if ok_resp.on_hover_text("Guardar cambios").clicked() {
+                                                commit_edit = Some(idx);
+                                            }
+                                            ui.add_space(4.0);
+                                            if worker_icon_btn(
+                                                ui,
+                                                pal,
+                                                Icon::X,
+                                                "Cancelar",
+                                                false,
+                                            ) {
+                                                cancel_edit = true;
+                                            }
+                                        });
+                                    });
+                            } else {
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    Vec2::new(bw, 48.0),
+                                    Sense::click(),
+                                );
+                                if resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                let bg = if is_active {
+                                    pal.accent_card_bg
+                                } else if resp.hovered() {
+                                    pal.surface_elevated
+                                } else {
+                                    pal.surface_card
+                                };
+                                let border = if is_active {
                                     pal.accent_border
                                 } else {
                                     pal.outline
-                                },
-                            ))
-                            .corner_radius(CornerRadius::same(7))
-                            .inner_margin(Margin::symmetric(10, 7))
-                            .show(ui, |ui| {
-                                ui.set_width((iw - 22.0).max(120.0));
-                                ui.horizontal(|ui| {
-                                    let (dot_r, _) =
-                                        ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                                    ui.painter().circle_filled(
-                                        dot_r.center(),
-                                        3.5,
-                                        if is_active {
-                                            pal.led_green
-                                        } else {
-                                            pal.outline_variant
-                                        },
+                                };
+                                ui.painter().rect(
+                                    rect,
+                                    CornerRadius::same(8),
+                                    bg,
+                                    Stroke::new(1.0, border),
+                                    StrokeKind::Inside,
+                                );
+                                if is_active {
+                                    let bar = Rect::from_min_max(
+                                        Pos2::new(rect.left() + 1.0, rect.top() + 8.0),
+                                        Pos2::new(rect.left() + 4.0, rect.bottom() - 8.0),
                                     );
-                                    ui.add_space(4.0);
-                                    ui.vertical(|ui| {
-                                        ui.label(
-                                            RichText::new(&entry.name)
-                                                .font(semibold(12.0))
-                                                .color(pal.on_surface),
-                                        );
-                                        ui.label(
-                                            RichText::new(&entry.url)
-                                                .font(FontId::monospace(10.5))
-                                                .color(pal.on_surface_muted),
-                                        );
-                                    });
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if small_danger_btn(ui, pal, "Quitar", 62.0, 26.0) {
-                                            remove_idx = Some(idx);
-                                        }
-                                        ui.add_space(4.0);
-                                        if is_active {
-                                            ui.label(
-                                                RichText::new("Activo")
-                                                    .font(semibold(11.0))
-                                                    .color(pal.led_green),
-                                            );
-                                        } else if small_secondary_btn(ui, pal, "Usar", 54.0, 26.0) {
-                                            select_url = Some(entry.url.clone());
-                                        }
-                                    });
-                                });
-                            });
-                        ui.add_space(5.0);
-                    }
-                }
+                                    ui.painter().rect_filled(
+                                        bar,
+                                        CornerRadius::same(2),
+                                        pal.accent,
+                                    );
+                                }
+                                ui.painter().circle_filled(
+                                    Pos2::new(rect.left() + 16.0, rect.center().y),
+                                    3.5,
+                                    if is_active {
+                                        pal.led_green
+                                    } else {
+                                        pal.outline_variant
+                                    },
+                                );
+                                ui.painter().text(
+                                    Pos2::new(rect.left() + 28.0, rect.top() + 15.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    &entry.name,
+                                    semibold(12.0),
+                                    pal.on_surface,
+                                );
+                                ui.painter().text(
+                                    Pos2::new(rect.left() + 28.0, rect.top() + 33.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    &entry.url,
+                                    FontId::monospace(10.5),
+                                    pal.on_surface_muted,
+                                );
 
-                if let Some(url) = select_url {
-                    state.config.cf_worker_url = url.clone();
-                    state.config.save();
-                    if state
-                        .running_tunnel
-                        .as_ref()
-                        .is_some_and(|t| t.provider == TunnelProvider::CloudflareWorker)
-                    {
-                        state.public_url = Some(url.clone());
-                        state.mcp_runtime.set_public_url(Some(url));
+                                let del_rect = Rect::from_center_size(
+                                    Pos2::new(rect.right() - 18.0, rect.center().y),
+                                    Vec2::splat(26.0),
+                                );
+                                let edit_rect = Rect::from_center_size(
+                                    Pos2::new(rect.right() - 48.0, rect.center().y),
+                                    Vec2::splat(26.0),
+                                );
+                                let edit_resp = ui.interact(
+                                    edit_rect,
+                                    ui.scope_id().with(("cw_edit", idx)),
+                                    Sense::click(),
+                                );
+                                let del_resp = ui.interact(
+                                    del_rect,
+                                    ui.scope_id().with(("cw_del", idx)),
+                                    Sense::click(),
+                                );
+                                if edit_resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    ui.painter().rect_filled(
+                                        edit_rect,
+                                        CornerRadius::same(6),
+                                        pal.surface,
+                                    );
+                                }
+                                paint_glyph(
+                                    ui.painter(),
+                                    edit_rect.center(),
+                                    Icon::Pencil,
+                                    14.0,
+                                    if edit_resp.hovered() {
+                                        pal.accent
+                                    } else {
+                                        pal.on_surface_muted
+                                    },
+                                );
+                                if del_resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    ui.painter().rect_filled(
+                                        del_rect,
+                                        CornerRadius::same(6),
+                                        pal.red_soft,
+                                    );
+                                }
+                                paint_glyph(
+                                    ui.painter(),
+                                    del_rect.center(),
+                                    Icon::Trash,
+                                    14.0,
+                                    if del_resp.hovered() {
+                                        pal.red_disconnect
+                                    } else {
+                                        pal.on_surface_muted
+                                    },
+                                );
+
+                                if del_resp.on_hover_text("Eliminar worker").clicked() {
+                                    remove_idx = Some(idx);
+                                } else if edit_resp.on_hover_text("Editar worker").clicked() {
+                                    start_edit =
+                                        Some((idx, entry.name.clone(), entry.url.clone()));
+                                } else if resp.clicked() && !is_active {
+                                    select_url = Some(entry.url.clone());
+                                }
+                            }
+                            ui.add_space(6.0);
+                        }
                     }
-                }
-                if let Some(idx) = remove_idx {
-                    if idx < state.config.cf_workers.len() {
-                        let removed = state.config.cf_workers.remove(idx);
-                        if state
-                            .config
-                            .cf_worker_url
-                            .trim()
-                            .eq_ignore_ascii_case(removed.url.trim())
-                        {
-                            state.config.cf_worker_url = state
+
+                    if let Some((idx, name, url)) = start_edit {
+                        state.editing_cf_worker_idx = Some(idx);
+                        state.edit_cf_worker_name_buf = name;
+                        state.edit_cf_worker_url_buf = url;
+                    }
+                    if cancel_edit {
+                        state.editing_cf_worker_idx = None;
+                    }
+                    if let Some(idx) = commit_edit {
+                        let raw_url = state.edit_cf_worker_url_buf.trim().to_string();
+                        if !raw_url.is_empty() && idx < state.config.cf_workers.len() {
+                            let norm_url = if raw_url.starts_with("http://")
+                                || raw_url.starts_with("https://")
+                            {
+                                raw_url.trim_end_matches('/').to_string()
+                            } else {
+                                format!("https://{}", raw_url.trim_end_matches('/'))
+                            };
+                            let raw_name = state.edit_cf_worker_name_buf.trim().to_string();
+                            let norm_name = if raw_name.is_empty() {
+                                norm_url
+                                    .trim_start_matches("https://")
+                                    .trim_start_matches("http://")
+                                    .split('.')
+                                    .next()
+                                    .unwrap_or("Worker")
+                                    .to_string()
+                            } else {
+                                raw_name
+                            };
+                            let old_url = state.config.cf_workers[idx].url.clone();
+                            state.config.cf_workers[idx].name = norm_name;
+                            state.config.cf_workers[idx].url = norm_url.clone();
+                            if state
                                 .config
-                                .cf_workers
-                                .first()
-                                .map(|w| w.url.clone())
-                                .unwrap_or_default();
+                                .cf_worker_url
+                                .trim()
+                                .eq_ignore_ascii_case(old_url.trim())
+                            {
+                                state.config.cf_worker_url = norm_url.clone();
+                                if state
+                                    .running_tunnel
+                                    .as_ref()
+                                    .is_some_and(|t| t.provider == TunnelProvider::CloudflareWorker)
+                                {
+                                    state.public_url = Some(norm_url.clone());
+                                    state.mcp_runtime.set_public_url(Some(norm_url));
+                                }
+                            }
+                            state.config.save();
                         }
+                        state.editing_cf_worker_idx = None;
+                    }
+                    if let Some(url) = select_url {
+                        state.config.cf_worker_url = url.clone();
                         state.config.save();
-                    }
-                }
-
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let name_w = 128.0;
-                    let btn_w = 78.0;
-                    let url_w = (iw - name_w - btn_w - 16.0).max(120.0);
-                    styled_singleline_input(
-                        ui,
-                        pal,
-                        &mut state.new_cf_worker_name_buf,
-                        name_w,
-                        30.0,
-                        "Nombre (Ej: Equipo A)",
-                    );
-                    ui.add_space(4.0);
-                    styled_singleline_input(
-                        ui,
-                        pal,
-                        &mut state.new_cf_worker_url_buf,
-                        url_w,
-                        30.0,
-                        "https://mi-worker.subdominio.workers.dev",
-                    );
-                    ui.add_space(4.0);
-                    if small_accent_btn(ui, pal, "Agregar", btn_w, 30.0) {
-                        let name = state.new_cf_worker_name_buf.clone();
-                        let url = state.new_cf_worker_url_buf.clone();
-                        if state.config.add_or_update_cf_worker(&name, &url).is_some() {
-                            state.new_cf_worker_name_buf.clear();
-                            state.new_cf_worker_url_buf.clear();
+                        if state
+                            .running_tunnel
+                            .as_ref()
+                            .is_some_and(|t| t.provider == TunnelProvider::CloudflareWorker)
+                        {
+                            state.public_url = Some(url.clone());
+                            state.mcp_runtime.set_public_url(Some(url));
                         }
                     }
-                });
-                ui.add_space(6.0);
-            }
+                    if let Some(idx) = remove_idx {
+                        if idx < state.config.cf_workers.len() {
+                            let removed = state.config.cf_workers.remove(idx);
+                            if state
+                                .config
+                                .cf_worker_url
+                                .trim()
+                                .eq_ignore_ascii_case(removed.url.trim())
+                            {
+                                state.config.cf_worker_url = state
+                                    .config
+                                    .cf_workers
+                                    .first()
+                                    .map(|w| w.url.clone())
+                                    .unwrap_or_default();
+                            }
+                            state.config.save();
+                        }
+                        if state.editing_cf_worker_idx == Some(idx) {
+                            state.editing_cf_worker_idx = None;
+                        }
+                    }
 
-            ui.add_space(4.0);
-            paint_divider(ui, pal);
-            ui.add_space(4.0);
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let name_w = 124.0;
+                        let btn_w = 76.0;
+                        let url_w = (bw - name_w - btn_w - 8.0).max(120.0);
+                        styled_singleline_input(
+                            ui,
+                            pal,
+                            &mut state.new_cf_worker_name_buf,
+                            name_w,
+                            30.0,
+                            "Nombre (Ej: Equipo A)",
+                        );
+                        ui.add_space(4.0);
+                        styled_singleline_input(
+                            ui,
+                            pal,
+                            &mut state.new_cf_worker_url_buf,
+                            url_w,
+                            30.0,
+                            "https://mi-worker.subdominio.workers.dev",
+                        );
+                        ui.add_space(4.0);
+                        if small_accent_btn(ui, pal, "Agregar", btn_w, 30.0) {
+                            let name = state.new_cf_worker_name_buf.clone();
+                            let url = state.new_cf_worker_url_buf.clone();
+                            if state.config.add_or_update_cf_worker(&name, &url).is_some() {
+                                state.new_cf_worker_name_buf.clear();
+                                state.new_cf_worker_url_buf.clear();
+                            }
+                        }
+                    });
+                });
+            }
 
             // 4. Tailscale Multi-Nodo (Docker)
             let ts_cfg = !state.config.ts_docker_authkey.trim().is_empty();
@@ -1083,6 +1361,8 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 if ts_cfg { "Configurado" } else { "Sin configurar" },
                 ts_cfg,
                 ts_open,
+                false,
+                false,
             ) {
                 state.expanded_cred_section = if ts_open {
                     None
@@ -1091,54 +1371,49 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 };
             }
             if state.expanded_cred_section == Some(CredSection::TailscaleMultiNode) {
-                ui.add_space(6.0);
-                let ts_cur = state.config.ts_docker_authkey.clone();
-                match render_masked_token_row(
-                    ui,
-                    pal,
-                    "Auth Key de Tailscale",
-                    "tskey-auth-... (reusable/ephemeral)",
-                    &ts_cur,
-                    None,
-                    &mut state.editing_ts_docker_key,
-                    &mut state.new_ts_docker_key_buf,
-                ) {
-                    TokenRowAction::Save(tok) => {
-                        state.config.ts_docker_authkey = tok;
+                render_cred_accordion_body(ui, pal, w, false, |ui, bw| {
+                    let ts_cur = state.config.ts_docker_authkey.clone();
+                    match render_masked_token_row(
+                        ui,
+                        pal,
+                        "Auth Key de Tailscale",
+                        "tskey-auth-... (reusable/ephemeral)",
+                        &ts_cur,
+                        None,
+                        &mut state.editing_ts_docker_key,
+                        &mut state.new_ts_docker_key_buf,
+                    ) {
+                        TokenRowAction::Save(tok) => {
+                            state.config.ts_docker_authkey = tok;
+                            state.config.save();
+                        }
+                        TokenRowAction::Clear => {
+                            state.config.ts_docker_authkey.clear();
+                            state.config.save();
+                        }
+                        TokenRowAction::None => {}
+                    }
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Hostname del nodo Docker (<hostname>.<tailnet>.ts.net)")
+                            .size(11.5)
+                            .color(pal.on_surface_muted),
+                    );
+                    ui.add_space(4.0);
+                    if styled_singleline_input(
+                        ui,
+                        pal,
+                        &mut state.config.ts_docker_hostname,
+                        bw,
+                        30.0,
+                        "Ej: mcp-equipo-a",
+                    )
+                    .changed()
+                    {
                         state.config.save();
                     }
-                    TokenRowAction::Clear => {
-                        state.config.ts_docker_authkey.clear();
-                        state.config.save();
-                    }
-                    TokenRowAction::None => {}
-                }
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new("Hostname del nodo Docker (<hostname>.<tailnet>.ts.net)")
-                        .size(11.5)
-                        .color(pal.on_surface_muted),
-                );
-                ui.add_space(4.0);
-                let h_w = ui.available_width();
-                if styled_singleline_input(
-                    ui,
-                    pal,
-                    &mut state.config.ts_docker_hostname,
-                    h_w,
-                    30.0,
-                    "Ej: mcp-equipo-a",
-                )
-                .changed()
-                {
-                    state.config.save();
-                }
-                ui.add_space(6.0);
+                });
             }
-
-            ui.add_space(4.0);
-            paint_divider(ui, pal);
-            ui.add_space(4.0);
 
             // 5. ngrok Authtoken
             let ng_cfg = !state.config.ngrok_authtoken.trim().is_empty();
@@ -1150,6 +1425,8 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 if ng_cfg { "Configurado" } else { "Sin configurar" },
                 ng_cfg,
                 ng_open,
+                false,
+                false,
             ) {
                 state.expanded_cred_section = if ng_open {
                     None
@@ -1158,34 +1435,30 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 };
             }
             if state.expanded_cred_section == Some(CredSection::Ngrok) {
-                ui.add_space(6.0);
-                let ngrok_cur = state.config.ngrok_authtoken.clone();
-                match render_masked_token_row(
-                    ui,
-                    pal,
-                    "Authtoken de ngrok",
-                    "Authtoken de tu cuenta ngrok",
-                    &ngrok_cur,
-                    None,
-                    &mut state.editing_ngrok_token,
-                    &mut state.new_ngrok_token_buf,
-                ) {
-                    TokenRowAction::Save(tok) => {
-                        state.config.ngrok_authtoken = tok;
-                        state.config.save();
+                render_cred_accordion_body(ui, pal, w, false, |ui, _bw| {
+                    let ngrok_cur = state.config.ngrok_authtoken.clone();
+                    match render_masked_token_row(
+                        ui,
+                        pal,
+                        "Authtoken de ngrok",
+                        "Authtoken de tu cuenta ngrok",
+                        &ngrok_cur,
+                        None,
+                        &mut state.editing_ngrok_token,
+                        &mut state.new_ngrok_token_buf,
+                    ) {
+                        TokenRowAction::Save(tok) => {
+                            state.config.ngrok_authtoken = tok;
+                            state.config.save();
+                        }
+                        TokenRowAction::Clear => {
+                            state.config.ngrok_authtoken.clear();
+                            state.config.save();
+                        }
+                        TokenRowAction::None => {}
                     }
-                    TokenRowAction::Clear => {
-                        state.config.ngrok_authtoken.clear();
-                        state.config.save();
-                    }
-                    TokenRowAction::None => {}
-                }
-                ui.add_space(6.0);
+                });
             }
-
-            ui.add_space(4.0);
-            paint_divider(ui, pal);
-            ui.add_space(4.0);
 
             // 6. Pinggy Token
             let pg_cfg = !state.config.pinggy_token.trim().is_empty();
@@ -1197,6 +1470,8 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 if pg_cfg { "Configurado" } else { "Sin configurar" },
                 pg_cfg,
                 pg_open,
+                false,
+                true,
             ) {
                 state.expanded_cred_section = if pg_open {
                     None
@@ -1205,31 +1480,38 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 };
             }
             if state.expanded_cred_section == Some(CredSection::Pinggy) {
-                ui.add_space(6.0);
-                let pinggy_cur = state.config.pinggy_token.clone();
-                match render_masked_token_row(
-                    ui,
-                    pal,
-                    "Token de Pinggy",
-                    "Token de acceso para subdominio fijo",
-                    &pinggy_cur,
-                    None,
-                    &mut state.editing_pinggy_token,
-                    &mut state.new_pinggy_token_buf,
-                ) {
-                    TokenRowAction::Save(tok) => {
-                        state.config.pinggy_token = tok;
-                        state.config.save();
+                render_cred_accordion_body(ui, pal, w, true, |ui, _bw| {
+                    let pinggy_cur = state.config.pinggy_token.clone();
+                    match render_masked_token_row(
+                        ui,
+                        pal,
+                        "Token de Pinggy",
+                        "Token de acceso para subdominio fijo",
+                        &pinggy_cur,
+                        None,
+                        &mut state.editing_pinggy_token,
+                        &mut state.new_pinggy_token_buf,
+                    ) {
+                        TokenRowAction::Save(tok) => {
+                            state.config.pinggy_token = tok;
+                            state.config.save();
+                        }
+                        TokenRowAction::Clear => {
+                            state.config.pinggy_token.clear();
+                            state.config.save();
+                        }
+                        TokenRowAction::None => {}
                     }
-                    TokenRowAction::Clear => {
-                        state.config.pinggy_token.clear();
-                        state.config.save();
-                    }
-                    TokenRowAction::None => {}
-                }
-                ui.add_space(6.0);
+                });
             }
         });
+
+    ui.painter().rect_stroke(
+        list_resp.response.rect,
+        CornerRadius::same(10),
+        Stroke::new(1.0, pal.outline),
+        StrokeKind::Inside,
+    );
 
     ui.add_space(14.0);
     section_header(ui, pal, "EXCLUSIONES Y LÍMITE DE TEXTO");
