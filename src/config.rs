@@ -136,6 +136,47 @@ impl AppConfig {
         Self::base_dir().join("gists_bundles.json")
     }
 
+    pub fn add_or_update_cf_worker(&mut self, raw_name: &str, raw_url: &str) -> Option<String> {
+        let raw_url = raw_url.trim();
+        if raw_url.is_empty() {
+            return None;
+        }
+        let norm_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+            raw_url.trim_end_matches('/').to_string()
+        } else {
+            format!("https://{}", raw_url.trim_end_matches('/'))
+        };
+        let raw_name = raw_name.trim();
+        let name = if raw_name.is_empty() {
+            norm_url
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .split('.')
+                .next()
+                .unwrap_or("Worker")
+                .to_string()
+        } else {
+            raw_name.to_string()
+        };
+        if let Some(existing) = self
+            .cf_workers
+            .iter_mut()
+            .find(|w| w.url.eq_ignore_ascii_case(&norm_url))
+        {
+            existing.name = name;
+        } else {
+            self.cf_workers.push(CloudflareWorkerEntry {
+                name,
+                url: norm_url.clone(),
+            });
+        }
+        if self.cf_worker_url.trim().is_empty() {
+            self.cf_worker_url = norm_url.clone();
+        }
+        self.save();
+        Some(norm_url)
+    }
+
     pub fn load() -> Self {
         let path = Self::config_path();
         if let Ok(raw) = std::fs::read_to_string(&path) {
@@ -143,7 +184,10 @@ impl AppConfig {
                 let mut needs_migrate = false;
                 for tok in [
                     &mut cfg.cf_named_token,
+                    &mut cfg.cf_named_domain,
+                    &mut cfg.cf_worker_url,
                     &mut cfg.ts_docker_authkey,
+                    &mut cfg.ts_docker_hostname,
                     &mut cfg.ngrok_authtoken,
                     &mut cfg.pinggy_token,
                 ] {
@@ -151,6 +195,22 @@ impl AppConfig {
                         needs_migrate = true;
                     }
                     *tok = unprotect_secret(tok);
+                }
+                for w in &mut cfg.cf_workers {
+                    if !w.url.trim().is_empty() && !w.url.starts_with(DPAPI_PREFIX) {
+                        needs_migrate = true;
+                    }
+                    w.url = unprotect_secret(&w.url);
+                }
+                // Migrar cf_worker_url previo a cf_workers (o limpiar si quedó texto incompleto)
+                if !cfg.cf_worker_url.trim().is_empty() && cfg.cf_workers.is_empty() {
+                    let cur = cfg.cf_worker_url.trim().to_string();
+                    if cur.contains('.') {
+                        let _ = cfg.add_or_update_cf_worker("", &cur);
+                    } else {
+                        cfg.cf_worker_url.clear();
+                        needs_migrate = true;
+                    }
                 }
                 if needs_migrate {
                     cfg.save();
@@ -165,7 +225,13 @@ impl AppConfig {
         let path = Self::config_path();
         let mut to_save = self.clone();
         to_save.cf_named_token = protect_secret(&to_save.cf_named_token);
+        to_save.cf_named_domain = protect_secret(&to_save.cf_named_domain);
+        to_save.cf_worker_url = protect_secret(&to_save.cf_worker_url);
+        for w in &mut to_save.cf_workers {
+            w.url = protect_secret(&w.url);
+        }
         to_save.ts_docker_authkey = protect_secret(&to_save.ts_docker_authkey);
+        to_save.ts_docker_hostname = protect_secret(&to_save.ts_docker_hostname);
         to_save.ngrok_authtoken = protect_secret(&to_save.ngrok_authtoken);
         to_save.pinggy_token = protect_secret(&to_save.pinggy_token);
         if let Ok(raw) = serde_json::to_string_pretty(&to_save) {

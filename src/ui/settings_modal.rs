@@ -1,4 +1,4 @@
-use crate::config::{mask_token, AppConfig, CloudflareWorkerEntry};
+use crate::config::{mask_token, AppConfig};
 use crate::core::tunnel::TunnelProvider;
 use crate::platform::{apply_win32_dwm_to_title, hide_window_win32, read_windows_accent_hex};
 use crate::ui::icons::{paint_glyph, semibold, Icon};
@@ -1058,46 +1058,11 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                     );
                     ui.add_space(4.0);
                     if small_accent_btn(ui, pal, "Agregar", btn_w, 30.0) {
-                        let raw_url = state.new_cf_worker_url_buf.trim();
-                        if !raw_url.is_empty() {
-                            let norm_url = if raw_url.starts_with("http://")
-                                || raw_url.starts_with("https://")
-                            {
-                                raw_url.trim_end_matches('/').to_string()
-                            } else {
-                                format!("https://{}", raw_url.trim_end_matches('/'))
-                            };
-                            let raw_name = state.new_cf_worker_name_buf.trim();
-                            let name = if raw_name.is_empty() {
-                                norm_url
-                                    .trim_start_matches("https://")
-                                    .trim_start_matches("http://")
-                                    .split('.')
-                                    .next()
-                                    .unwrap_or("Worker")
-                                    .to_string()
-                            } else {
-                                raw_name.to_string()
-                            };
-                            if let Some(existing) = state
-                                .config
-                                .cf_workers
-                                .iter_mut()
-                                .find(|w| w.url.eq_ignore_ascii_case(&norm_url))
-                            {
-                                existing.name = name;
-                            } else {
-                                state.config.cf_workers.push(CloudflareWorkerEntry {
-                                    name,
-                                    url: norm_url.clone(),
-                                });
-                            }
-                            if state.config.cf_worker_url.trim().is_empty() {
-                                state.config.cf_worker_url = norm_url;
-                            }
+                        let name = state.new_cf_worker_name_buf.clone();
+                        let url = state.new_cf_worker_url_buf.clone();
+                        if state.config.add_or_update_cf_worker(&name, &url).is_some() {
                             state.new_cf_worker_name_buf.clear();
                             state.new_cf_worker_url_buf.clear();
-                            state.config.save();
                         }
                     }
                 });

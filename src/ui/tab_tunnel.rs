@@ -374,7 +374,9 @@ pub(crate) fn render_provider_status_card(
 pub(crate) fn provider_needs_token_setup(state: &AppState, provider: TunnelProvider) -> bool {
     match provider {
         TunnelProvider::CloudflareNamed => state.cf_named_buf.trim().is_empty(),
-        TunnelProvider::CloudflareWorker => state.config.cf_worker_url.trim().is_empty(),
+        TunnelProvider::CloudflareWorker => {
+            state.config.cf_worker_url.trim().is_empty() || state.config.cf_workers.is_empty()
+        }
         TunnelProvider::TailscaleMultiNode => state.config.ts_docker_authkey.trim().is_empty(),
         TunnelProvider::Ngrok => state.config.ngrok_authtoken.trim().is_empty(),
         _ => false,
@@ -454,23 +456,44 @@ pub(crate) fn render_provider_token_section(
             render_cf_worker_selector(state, ui, pal);
             ui.add_space(10.0);
             ui.label(
-                RichText::new("URL estática de tu Cloudflare Worker (*.workers.dev)")
+                RichText::new("Agrega tu primer Cloudflare Worker (*.workers.dev)")
                     .size(11.5)
                     .color(pal.on_surface_muted),
             );
             ui.add_space(4.0);
             let w = ui.available_width();
-            let resp = styled_singleline_input(
+            styled_singleline_input(
                 ui,
                 pal,
-                &mut state.config.cf_worker_url,
+                &mut state.new_cf_worker_name_buf,
                 w,
-                32.0,
-                "Ej: https://mcp-equipo.tu-subdominio.workers.dev",
+                30.0,
+                "Nombre (opcional, ej: Principal)",
             );
-            if resp.changed() {
-                state.config.save();
-            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let btn_w = 112.0;
+                let url_w = (w - btn_w - 6.0).max(120.0);
+                styled_singleline_input(
+                    ui,
+                    pal,
+                    &mut state.new_cf_worker_url_buf,
+                    url_w,
+                    32.0,
+                    "https://mi-worker.subdominio.workers.dev",
+                );
+                ui.add_space(6.0);
+                if small_accent_btn(ui, pal, "Guardar", btn_w, 32.0) {
+                    let name = state.new_cf_worker_name_buf.clone();
+                    let url = state.new_cf_worker_url_buf.clone();
+                    if let Some(norm_url) = state.config.add_or_update_cf_worker(&name, &url) {
+                        state.config.cf_worker_url = norm_url;
+                        state.config.save();
+                        state.new_cf_worker_name_buf.clear();
+                        state.new_cf_worker_url_buf.clear();
+                    }
+                }
+            });
             ui.add_space(8.0);
             if secondary_btn(
                 ui,
