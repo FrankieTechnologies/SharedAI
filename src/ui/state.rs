@@ -24,6 +24,9 @@ use tokio::sync::mpsc;
 
 pub const AUTOSTART_REG_NAME: &str = "FtpForAi";
 
+/// Fila cacheada del árbol de carpetas MCP: (rel_posix, nombre, es_dir, profundidad, expandido).
+pub type McpTreeRow = (String, String, bool, usize, bool);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppTab {
     Tunnel,
@@ -169,6 +172,9 @@ pub struct AppState {
     pub mcp_create_picker_open: bool,
     pub tunnel_share_picker_open: bool,
     pub mcp_expanded_dirs: HashMap<String, HashSet<String>>,
+    pub mcp_tree_cache: Vec<McpTreeRow>,
+    pub mcp_tree_cache_key: Option<(String, PathBuf)>,
+    pub mcp_tree_last_refresh: Instant,
     pub renaming_mcp_id: Option<String>,
     pub rename_mcp_buf: String,
     pub mcp_name_buf: String,
@@ -357,6 +363,9 @@ impl AppState {
             mcp_create_picker_open: false,
             tunnel_share_picker_open: false,
             mcp_expanded_dirs: HashMap::new(),
+            mcp_tree_cache: Vec::new(),
+            mcp_tree_cache_key: None,
+            mcp_tree_last_refresh: Instant::now() - Duration::from_secs(10),
             renaming_mcp_id: None,
             rename_mcp_buf: String::new(),
             mcp_name_buf: String::new(),

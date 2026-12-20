@@ -1,7 +1,6 @@
 use crate::core::mcp::{generate_mcp_token, generate_uuid_v4, McpProfile};
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::AppState;
-use crate::ui::tab_mcp_profiles::{token_copy_tile_w, TokenTileAction};
 use crate::ui::tab_tunnel::{
     provider_needs_token_setup, render_provider_list, render_provider_status_card,
     render_provider_token_section,
@@ -10,7 +9,7 @@ use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
     info_link_panel_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
     small_accent_btn, small_secondary_btn, small_secondary_icon_btn, styled_singleline_input,
-    truncate_text_to_width, McpLinkTileAction,
+    token_copy_tile_w, truncate_text_to_width, McpLinkTileAction, TokenTileAction,
 };
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,

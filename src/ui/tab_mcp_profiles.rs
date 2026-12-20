@@ -6,9 +6,10 @@ use crate::ui::icons::{
 use crate::ui::state::{AppState, AppTab, McpClientTab, McpRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
-    info_link_panel_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
-    setting_toggle_row, small_accent_btn, small_secondary_btn, styled_singleline_input,
-    toggle_switch, truncate_text_to_width, McpLinkTileAction,
+    action_nav_card, info_link_panel_tile_w, paint_divider, paint_status_badge, primary_cta_btn,
+    secondary_btn, setting_toggle_row, small_accent_btn, small_secondary_btn,
+    styled_singleline_input, toggle_switch, token_copy_tile_w, truncate_text_to_width,
+    McpLinkTileAction, TokenTileAction,
 };
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
@@ -1367,8 +1368,17 @@ fn render_mcp_folder_tree(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| root_dir.display().to_string());
 
-    let mut rows: Vec<(String, String, bool, usize, bool)> = Vec::new();
-    collect_mcp_tree_rows(root_dir, "", 0, &expanded_set, &mut rows, 300);
+    let needs_refresh = state
+        .mcp_tree_cache_key
+        .as_ref()
+        .is_none_or(|(id, p)| id != &profile.id || p.as_path() != root_dir)
+        || state.mcp_tree_last_refresh.elapsed() >= std::time::Duration::from_secs(2);
+    if needs_refresh {
+        state.mcp_tree_cache.clear();
+        collect_mcp_tree_rows(root_dir, "", 0, &expanded_set, &mut state.mcp_tree_cache, 300);
+        state.mcp_tree_cache_key = Some((profile.id.clone(), root_dir.to_path_buf()));
+        state.mcp_tree_last_refresh = std::time::Instant::now();
+    }
 
     egui::Frame::new()
         .fill(pal.surface)
@@ -1404,15 +1414,18 @@ fn render_mcp_folder_tree(
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    if rows.is_empty() {
+                    if state.mcp_tree_cache.is_empty() {
                         ui.label(
                             RichText::new("Carpeta vacía o sin acceso.")
                                 .size(11.0)
                                 .color(pal.on_surface_muted),
                         );
                     }
-                    for (rel_posix, name, is_dir, depth, is_expanded) in rows {
-                        let is_hidden = profile.is_path_hidden(&rel_posix);
+                    for (rel_posix, name, is_dir, depth, is_expanded) in &state.mcp_tree_cache {
+                        let is_dir = *is_dir;
+                        let depth = *depth;
+                        let is_expanded = *is_expanded;
+                        let is_hidden = profile.is_path_hidden(rel_posix);
                         let row_w = ui.available_width();
                         let row_h = 22.0;
                         let (row_r, _) =
@@ -1514,7 +1527,11 @@ fn render_mcp_folder_tree(
                         }
 
                         let label_max_w = (eye_r.left() - x - 6.0).max(20.0);
-                        let display_name = if is_dir { format!("{name}/") } else { name };
+                        let display_name: std::borrow::Cow<'_, str> = if is_dir {
+                            std::borrow::Cow::Owned(format!("{name}/"))
+                        } else {
+                            std::borrow::Cow::Borrowed(name.as_str())
+                        };
                         let text_col = if is_hidden {
                             pal.on_surface_muted.gamma_multiply(0.55)
                         } else {
@@ -1550,6 +1567,7 @@ fn render_mcp_folder_tree(
         if !entry.remove(&rel) {
             entry.insert(rel);
         }
+        state.mcp_tree_cache_key = None;
     }
     if let Some(rel) = toggle_hidden {
         if let Ok(mut guard) = state.mcp_profiles.write() {
@@ -1644,187 +1662,6 @@ fn client_tab_pill(ui: &mut egui::Ui, pal: &ThemePalette, label: &str, active: b
             pal.on_surface_muted
         },
     );
-    resp.clicked()
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TokenTileAction {
-    None,
-    ToggleVisibility,
-    Copy,
-}
-
-pub(crate) fn token_copy_tile_w(
-    ui: &mut egui::Ui,
-    pal: &ThemePalette,
-    w: f32,
-    label: &str,
-    token: &str,
-    visible: bool,
-    copied: bool,
-) -> TokenTileAction {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 50.0), Sense::click());
-    let btn_sz = Vec2::splat(24.0);
-    let copy_r = Rect::from_center_size(Pos2::new(r.right() - 18.0, r.top() + 31.0), btn_sz);
-    let eye_r = Rect::from_center_size(Pos2::new(r.right() - 46.0, r.top() + 31.0), btn_sz);
-
-    let pointer_pos = ui.input(|i| i.pointer.hover_pos());
-    let hover_eye = resp.hovered() && pointer_pos.is_some_and(|p| eye_r.contains(p));
-    let hover_copy = resp.hovered() && pointer_pos.is_some_and(|p| copy_r.contains(p));
-
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-
-    ui.painter().rect(
-        r,
-        CornerRadius::same(8),
-        pal.surface_elevated,
-        Stroke::new(
-            1.0,
-            if resp.hovered() {
-                pal.accent_border
-            } else {
-                pal.outline
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    ui.painter().text(
-        Pos2::new(r.left() + 12.0, r.top() + 8.0),
-        egui::Align2::LEFT_TOP,
-        label,
-        FontId::proportional(11.0),
-        pal.on_surface_muted,
-    );
-
-    let display_val = if visible {
-        token.to_string()
-    } else {
-        "•".repeat(token.len().clamp(16, 36))
-    };
-    let shown = truncate_text_to_width(
-        ui.painter(),
-        &display_val,
-        FontId::monospace(12.0),
-        (w - 76.0).max(40.0),
-    );
-    ui.painter().text(
-        Pos2::new(r.left() + 12.0, r.top() + 25.0),
-        egui::Align2::LEFT_TOP,
-        shown,
-        FontId::monospace(12.0),
-        pal.on_surface,
-    );
-
-    if hover_eye {
-        ui.painter()
-            .rect_filled(eye_r, CornerRadius::same(6), pal.surface);
-    }
-    paint_glyph(
-        ui.painter(),
-        eye_r.center(),
-        if visible { Icon::EyeOff } else { Icon::Eye },
-        14.0,
-        if hover_eye {
-            pal.accent
-        } else {
-            pal.on_surface_muted
-        },
-    );
-
-    if hover_copy {
-        ui.painter()
-            .rect_filled(copy_r, CornerRadius::same(6), pal.surface);
-    }
-    paint_glyph(
-        ui.painter(),
-        copy_r.center(),
-        if copied { Icon::Check } else { Icon::Copy },
-        14.0,
-        if copied {
-            pal.led_green
-        } else if hover_copy || (resp.hovered() && !hover_eye) {
-            pal.accent
-        } else {
-            pal.on_surface_muted
-        },
-    );
-
-    if resp.clicked() {
-        let click_pos = resp.interact_pointer_pos();
-        if click_pos.is_some_and(|p| eye_r.contains(p)) {
-            TokenTileAction::ToggleVisibility
-        } else {
-            TokenTileAction::Copy
-        }
-    } else {
-        TokenTileAction::None
-    }
-}
-
-fn action_nav_card(
-    ui: &mut egui::Ui,
-    pal: &ThemePalette,
-    width: f32,
-    icon: Icon,
-    title: &str,
-    subtitle: &str,
-) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 54.0), Sense::click());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let bg = if resp.hovered() {
-        pal.surface_elevated
-    } else {
-        pal.surface
-    };
-    let stroke = if resp.hovered() {
-        Stroke::new(1.0, pal.accent_border)
-    } else {
-        Stroke::new(1.0, pal.outline)
-    };
-    ui.painter()
-        .rect(rect, CornerRadius::same(8), bg, stroke, StrokeKind::Inside);
-
-    let icon_bg = Rect::from_center_size(
-        Pos2::new(rect.left() + 26.0, rect.center().y),
-        Vec2::splat(32.0),
-    );
-    ui.painter()
-        .rect_filled(icon_bg, CornerRadius::same(8), pal.accent_soft);
-    paint_glyph(ui.painter(), icon_bg.center(), icon, 16.0, pal.accent_on_soft);
-
-    let max_txt_w = (width - 84.0).max(80.0);
-    let t_trunc = truncate_text_to_width(ui.painter(), title, semibold(12.5), max_txt_w);
-    let s_trunc =
-        truncate_text_to_width(ui.painter(), subtitle, FontId::proportional(10.5), max_txt_w);
-    paint_two_line_centered(
-        ui.painter(),
-        rect.left() + 52.0,
-        rect.center().y,
-        &t_trunc,
-        semibold(12.5),
-        pal.on_surface,
-        &s_trunc,
-        FontId::proportional(10.5),
-        pal.on_surface_muted,
-        5.0,
-    );
-
-    paint_glyph(
-        ui.painter(),
-        Pos2::new(rect.right() - 16.0, rect.center().y),
-        Icon::ChevronRight,
-        18.0,
-        if resp.hovered() {
-            pal.accent_on_soft
-        } else {
-            pal.on_surface_muted
-        },
-    );
-
     resp.clicked()
 }
 

@@ -4,9 +4,9 @@ use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::{AppState, AppTab, ShareRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
-    info_link_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
-    setting_toggle_row, small_accent_btn, small_secondary_btn, styled_singleline_input,
-    toggle_switch, truncate_text_to_width, LinkTileAction,
+    action_nav_card, info_link_tile_w, paint_divider, paint_status_badge, primary_cta_btn,
+    secondary_btn, setting_toggle_row, small_accent_btn, small_secondary_btn,
+    styled_singleline_input, toggle_switch, truncate_text_to_width, LinkTileAction,
 };
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
@@ -1019,75 +1019,6 @@ fn render_right_settings(
                 }
             }
         });
-}
-
-fn action_nav_card(
-    ui: &mut egui::Ui,
-    pal: &ThemePalette,
-    width: f32,
-    icon: Icon,
-    title: &str,
-    subtitle: &str,
-) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::click());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let bg = if resp.hovered() {
-        pal.surface_elevated
-    } else {
-        pal.surface
-    };
-    let stroke = if resp.hovered() {
-        Stroke::new(1.0, pal.accent_border)
-    } else {
-        Stroke::new(1.0, pal.outline)
-    };
-    ui.painter()
-        .rect(rect, CornerRadius::same(8), bg, stroke, StrokeKind::Inside);
-
-    let icon_bg = Rect::from_center_size(
-        Pos2::new(rect.left() + 26.0, rect.center().y),
-        Vec2::splat(32.0),
-    );
-    ui.painter()
-        .rect_filled(icon_bg, CornerRadius::same(8), pal.accent_soft);
-    paint_glyph(ui.painter(), icon_bg.center(), icon, 16.0, pal.accent_on_soft);
-
-    let max_txt_w = (width - 84.0).max(80.0);
-    let t_trunc = truncate_text_to_width(ui.painter(), title, semibold(12.5), max_txt_w);
-    let s_trunc = truncate_text_to_width(
-        ui.painter(),
-        subtitle,
-        FontId::proportional(10.5),
-        max_txt_w,
-    );
-    paint_two_line_centered(
-        ui.painter(),
-        rect.left() + 52.0,
-        rect.center().y,
-        &t_trunc,
-        semibold(12.5),
-        pal.on_surface,
-        &s_trunc,
-        FontId::proportional(10.5),
-        pal.on_surface_muted,
-        6.0,
-    );
-
-    paint_glyph(
-        ui.painter(),
-        Pos2::new(rect.right() - 16.0, rect.center().y),
-        Icon::ChevronRight,
-        18.0,
-        if resp.hovered() {
-            pal.accent_on_soft
-        } else {
-            pal.on_surface_muted
-        },
-    );
-
-    resp.clicked()
 }
 
 fn render_back_header(
@@ -2305,9 +2236,7 @@ fn render_right_tree(
                         }
                     }
                 } else if is_excl {
-                    if sh.hidden_paths.remove(&rel) {
-                        sh.unhidden_paths.insert(rel);
-                    } else if !sh.unhidden_paths.remove(&rel) {
+                    if sh.hidden_paths.remove(&rel) || !sh.unhidden_paths.remove(&rel) {
                         sh.unhidden_paths.insert(rel);
                     }
                 } else if !sh.hidden_paths.remove(&rel) {
