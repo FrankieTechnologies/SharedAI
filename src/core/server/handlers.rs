@@ -1,5 +1,8 @@
 use super::templates::render_browse;
-use super::{resolve_share_and_auth, AppState, AuthOutcome, ServerLogEvent};
+use super::{
+    compute_share_signature, resolve_share_and_auth, resolve_share_and_auth_readonly, AppState,
+    AuthOutcome, ServerLogEvent,
+};
 use crate::core::scanner::{build_bundle_markdown_filtered, safe_resolve, to_posix_rel, ScanRules};
 use crate::core::shares::{AccessProfile, SharedFolder};
 use anyhow::Result;
@@ -109,6 +112,51 @@ pub(super) struct KeyQuery {
     user: String,
     #[serde(default)]
     key: String,
+}
+
+pub(super) async fn get_share_state(
+    State(state): State<Arc<AppState>>,
+    AxumPath((session, token)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+    Query(q): Query<KeyQuery>,
+) -> Response {
+    let quser = if q.user.trim().is_empty() {
+        None
+    } else {
+        Some(q.user.trim())
+    };
+    let qkey = if q.key.is_empty() {
+        None
+    } else {
+        Some(q.key.as_str())
+    };
+    let (share, profile) =
+        match resolve_share_and_auth_readonly(&state, &session, &token, &headers, quser, qkey) {
+            AuthOutcome::Allowed { share, profile, .. } => (share, profile),
+            AuthOutcome::NeedPassword { .. } => {
+                return (StatusCode::UNAUTHORIZED, "{\"status\":\"auth\"}").into_response();
+            }
+            AuthOutcome::Forbidden => {
+                return (StatusCode::FORBIDDEN, "{\"status\":\"forbidden\"}").into_response();
+            }
+        };
+    let rules = state.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let sig = compute_share_signature(&share, &rules, profile.as_deref());
+    let body = format!("{{\"sig\":\"{sig}\"}}");
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json; charset=utf-8"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+            ),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 pub(super) async fn view_inline(

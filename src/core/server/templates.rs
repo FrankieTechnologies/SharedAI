@@ -1,4 +1,4 @@
-use super::{resolve_share_and_auth, AppState, AuthOutcome, ServerLogEvent};
+use super::{compute_share_signature, resolve_share_and_auth, AppState, AuthOutcome, ServerLogEvent};
 use crate::core::scanner::{
     safe_resolve, to_posix_rel, AUDIO_EXTS, DESIGN_EXTS, IMAGE_EXTS, PDF_EXTS, VIDEO_EXTS,
 };
@@ -130,7 +130,12 @@ const STYLE: &str = r#"
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   *, *::before, *::after { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
+  html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #363945 #121212; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: #121212; }
+  ::-webkit-scrollbar-thumb { background: #2d3038; border-radius: 999px; border: 2px solid #121212; }
+  ::-webkit-scrollbar-thumb:hover { background: #454957; }
+  ::-webkit-scrollbar-corner { background: #121212; }
   body { font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #f3f0ef; max-width: 1060px; margin: 0 auto; padding: 24px; overflow-x: clip; }
   a { color: #60a5fa; text-decoration: none; }
   a:hover { text-decoration: underline; }
@@ -187,7 +192,10 @@ const STYLE: &str = r#"
   .card-preview { display: none; }
   .list li .meta { flex-shrink: 0; white-space: nowrap; }
   .list li.selectable { -webkit-touch-callout: none; }
-  .sel-cb { display: none; width: 18px; height: 18px; accent-color: #3b82f6; cursor: pointer; flex-shrink: 0; margin: 0; }
+  .sel-cb { display: none; appearance: none; -webkit-appearance: none; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #4b505e; background: #141519; cursor: pointer; flex-shrink: 0; margin: 0; transition: background 0.12s, border-color 0.12s, box-shadow 0.12s; }
+  .sel-cb:hover { border-color: #60a5fa; background: #1c1f29; }
+  .sel-cb:checked { background-color: #3b82f6; border-color: #3b82f6; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: center; background-size: 13px 13px; }
+  .sel-cb:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35); }
   body.select-mode .list li.selectable { cursor: pointer; user-select: none; -webkit-user-select: none; }
   body.select-mode .sel-cb { display: inline-block; }
   body.select-mode .list li.selected { background: rgba(59, 130, 246, 0.16); border-color: #3b82f6; }
@@ -197,8 +205,8 @@ const STYLE: &str = r#"
   body.grid-view .group-label { display: block; }
   body.grid-view .list.list-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 10px; }
   body.grid-view .list.list-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
-  body.grid-view .list li { border: 1px solid #2b2c32; border-radius: 12px; background: #1c1d22; transition: border-color 0.12s, background 0.12s; }
-  body.grid-view .list li:hover { background: #23252c; border-color: #3f4250; }
+  body.grid-view .list li { border: 1px solid transparent; border-radius: 12px; background: #1b1c21; transition: border-color 0.12s, background 0.12s; }
+  body.grid-view .list li:hover { background: #23252d; border-color: rgba(255, 255, 255, 0.08); }
   body.grid-view .list.list-folders li { padding: 12px 14px; }
   body.grid-view .list.list-folders li .meta { display: none; }
   body.grid-view .list.list-files li { flex-direction: column; align-items: stretch; padding: 10px; gap: 10px; }
@@ -206,7 +214,7 @@ const STYLE: &str = r#"
   body.grid-view .list.list-files li .entry-name,
   body.grid-view .list.list-folders li .entry-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal; font-size: 13.5px; font-weight: 500; }
   body.grid-view .list.list-files li .meta { display: none; }
-  body.grid-view .list.list-files li .card-preview { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 124px; border-radius: 8px; background: #131419; border: 1px solid #25262e; overflow: hidden; text-decoration: none; color: #9ca3af; }
+  body.grid-view .list.list-files li .card-preview { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 124px; border-radius: 8px; background: #131418; border: none; overflow: hidden; text-decoration: none; color: #9ca3af; }
   body.grid-view .list.list-files li .card-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
   body.grid-view .list.list-files li .card-preview .pv-ic svg { width: 32px; height: 32px; opacity: 0.9; }
   body.grid-view .list.list-files li .card-preview .pv-meta { font-size: 11px; color: #8c8f99; font-weight: 500; }
@@ -528,6 +536,9 @@ pub(super) fn render_browse(
         String::new()
     };
 
+    let state_url = format!("{base_prefix}/_state{key_q_only}");
+    let initial_sig = compute_share_signature(&share, &rules, profile.as_deref());
+
     if target.is_file() {
         let allow_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
         let encoded_rel = encode_path_segments(&rel_posix);
@@ -608,10 +619,11 @@ pub(super) fn render_browse(
         };
 
         let path_nav = render_path_navbar(&base_prefix, &rel_posix, &key_q_only, true);
+        let live_script = render_live_sync_script(&state_url, &initial_sig, "file-view");
         return Html(format!(
             "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='file-view'>\
              <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span>{logout_html}</div></div>{dl_header_html}</div>\
-             {path_nav}{content_html}{dl_mobile_html}</body></html>",
+             {path_nav}{content_html}{dl_mobile_html}{live_script}</body></html>",
             html_escape(&fname),
             html_escape(&root_name)
         ))
@@ -752,98 +764,7 @@ pub(super) fn render_browse(
                  <button type='button' class='btn' id='btn-sel-zip' disabled>{LUCIDE_DOWNLOAD_SVG}<span id='btn-sel-zip-label'>Descargar ZIP</span></button>\
                </div>\
              </div>\
-             <form id='zip-form' method='POST' action='{zip_selected_url}' style='display:none;'></form>\
-             <script>\
-             (function(){{\
-               const currentDir = {dir_json};\
-               const items = Array.from(document.querySelectorAll('li.selectable'));\
-               const toggleBtn = document.getElementById('btn-toggle-select');\
-               const countEl = document.getElementById('sel-count');\
-               const allBtn = document.getElementById('btn-sel-all');\
-               const cancelBtn = document.getElementById('btn-sel-cancel');\
-               const zipBtn = document.getElementById('btn-sel-zip');\
-               const zipLabel = document.getElementById('btn-sel-zip-label');\
-               const form = document.getElementById('zip-form');\
-               let suppressClick = false;\
-               function getChecked(){{ return items.filter(li => li.querySelector('.sel-cb').checked); }}\
-               function updateUI(){{\
-                 const checked = getChecked();\
-                 items.forEach(li => li.classList.toggle('selected', li.querySelector('.sel-cb').checked));\
-                 const n = checked.length;\
-                 countEl.textContent = n === 1 ? '1 seleccionado' : n + ' seleccionados';\
-                 zipBtn.disabled = n === 0;\
-                 zipLabel.textContent = n > 0 ? 'Descargar ZIP (' + n + ')' : 'Descargar ZIP';\
-                 allBtn.textContent = (n === items.length && n > 0) ? 'Ninguno' : 'Todo';\
-               }}\
-               function setSelectMode(on){{\
-                 document.body.classList.toggle('select-mode', on);\
-                 if(toggleBtn){{ toggleBtn.querySelector('span').textContent = on ? 'Cancelar' : 'Seleccionar'; }}\
-                 if(!on){{ items.forEach(li => {{ li.querySelector('.sel-cb').checked = false; }}); }}\
-                 updateUI();\
-               }}\
-               if(toggleBtn){{ toggleBtn.addEventListener('click', () => setSelectMode(!document.body.classList.contains('select-mode'))); }}\
-               cancelBtn.addEventListener('click', () => setSelectMode(false));\
-               allBtn.addEventListener('click', () => {{\
-                 const allChecked = getChecked().length === items.length;\
-                 items.forEach(li => {{ li.querySelector('.sel-cb').checked = !allChecked; }});\
-                 updateUI();\
-               }});\
-               zipBtn.addEventListener('click', () => {{\
-                 const checked = getChecked();\
-                 if(!checked.length) return;\
-                 form.innerHTML = '';\
-                 const d = document.createElement('input');\
-                 d.type = 'hidden'; d.name = 'dir'; d.value = currentDir;\
-                 form.appendChild(d);\
-                 checked.forEach(li => {{\
-                   const inp = document.createElement('input');\
-                   inp.type = 'hidden'; inp.name = 'paths'; inp.value = li.dataset.path;\
-                   form.appendChild(inp);\
-                 }});\
-                 form.submit();\
-                 setSelectMode(false);\
-               }});\
-               items.forEach(li => {{\
-                 const cb = li.querySelector('.sel-cb');\
-                 let pressTimer = null, startX = 0, startY = 0;\
-                 li.addEventListener('touchstart', (e) => {{\
-                   if(document.body.classList.contains('select-mode') || e.touches.length !== 1) return;\
-                   const t = e.touches[0];\
-                   startX = t.clientX; startY = t.clientY;\
-                   pressTimer = setTimeout(() => {{\
-                     pressTimer = null;\
-                     suppressClick = true;\
-                     setSelectMode(true);\
-                     cb.checked = true;\
-                     updateUI();\
-                     if(navigator.vibrate) navigator.vibrate(20);\
-                     setTimeout(() => {{ suppressClick = false; }}, 350);\
-                   }}, 450);\
-                 }}, {{ passive: true }});\
-                 li.addEventListener('touchmove', (e) => {{\
-                   if(!pressTimer) return;\
-                   const t = e.touches[0];\
-                   if(Math.hypot(t.clientX - startX, t.clientY - startY) > 10){{ clearTimeout(pressTimer); pressTimer = null; }}\
-                 }}, {{ passive: true }});\
-                 const clearPress = () => {{ if(pressTimer){{ clearTimeout(pressTimer); pressTimer = null; }} }};\
-                 li.addEventListener('touchend', clearPress);\
-                 li.addEventListener('touchcancel', clearPress);\
-                 li.addEventListener('contextmenu', (e) => {{\
-                   if(pressTimer || suppressClick || document.body.classList.contains('select-mode')){{ e.preventDefault(); }}\
-                 }});\
-                 li.addEventListener('click', (e) => {{\
-                   if(suppressClick){{ e.preventDefault(); return; }}\
-                   if(!document.body.classList.contains('select-mode')) return;\
-                   if(e.target !== cb){{ e.preventDefault(); cb.checked = !cb.checked; }}\
-                   updateUI();\
-                 }});\
-               }});\
-               document.addEventListener('keydown', (e) => {{\
-                 if(e.key === 'Escape' && document.body.classList.contains('select-mode')){{ setSelectMode(false); }}\
-               }});\
-             }})();\
-             </script>",
-            dir_json = serde_json::to_string(&rel_posix).unwrap_or_else(|_| "\"\"".to_string())
+             <form id='zip-form' method='POST' action='{zip_selected_url}' style='display:none;'></form>"
         );
         (desktop_btns, mobile_bar, sel_footer)
     } else {
@@ -857,17 +778,187 @@ pub(super) fn render_browse(
            <button type='button' class='view-btn' id='btn-view-grid' title='Vista de cuadrícula' aria-label='Vista de cuadrícula'>{LUCIDE_GRID_SVG}</button>\
          </div>"
     );
-    let view_script = r#"<script>(function(){const b=document.body,bl=document.getElementById('btn-view-list'),bg=document.getElementById('btn-view-grid');function apply(m){const g=m==='grid';b.classList.toggle('grid-view',g);if(bl)bl.classList.toggle('active',!g);if(bg)bg.classList.toggle('active',g);}try{apply(localStorage.getItem('sharedai_view_mode')||'list');}catch(_){apply('list');}if(bl)bl.addEventListener('click',()=>{apply('list');try{localStorage.setItem('sharedai_view_mode','list');}catch(_){}});if(bg)bg.addEventListener('click',()=>{apply('grid');try{localStorage.setItem('sharedai_view_mode','grid');}catch(_){}});})();</script>"#;
+    let dir_json = serde_json::to_string(&rel_posix).unwrap_or_else(|_| "\"\"".to_string());
+    let dir_script = format!(
+        "<script>\
+         (function(){{\
+           const currentDir = {dir_json};\
+           window.__sharedxaiSetSelect = function(on){{ document.body.classList.toggle('select-mode', !!on); }};\
+           window.__sharedxaiBind = function(){{\
+             const b = document.body;\
+             const bl = document.getElementById('btn-view-list');\
+             const bg = document.getElementById('btn-view-grid');\
+             function applyView(m){{\
+               const g = m === 'grid';\
+               b.classList.toggle('grid-view', g);\
+               if(bl) bl.classList.toggle('active', !g);\
+               if(bg) bg.classList.toggle('active', g);\
+             }}\
+             try{{ applyView(localStorage.getItem('sharedai_view_mode') || 'list'); }}catch(_){{ applyView('list'); }}\
+             if(bl) bl.addEventListener('click', () => {{ applyView('list'); try{{ localStorage.setItem('sharedai_view_mode', 'list'); }}catch(_){{}} }});\
+             if(bg) bg.addEventListener('click', () => {{ applyView('grid'); try{{ localStorage.setItem('sharedai_view_mode', 'grid'); }}catch(_){{}} }});\
+             const items = Array.from(document.querySelectorAll('li.selectable'));\
+             const toggleBtn = document.getElementById('btn-toggle-select');\
+             const countEl = document.getElementById('sel-count');\
+             const allBtn = document.getElementById('btn-sel-all');\
+             const cancelBtn = document.getElementById('btn-sel-cancel');\
+             const zipBtn = document.getElementById('btn-sel-zip');\
+             const zipLabel = document.getElementById('btn-sel-zip-label');\
+             const form = document.getElementById('zip-form');\
+             if(!items.length || !countEl || !allBtn || !cancelBtn || !zipBtn || !zipLabel || !form){{\
+               b.classList.remove('select-mode');\
+               window.__sharedxaiSetSelect = function(){{ b.classList.remove('select-mode'); }};\
+               return;\
+             }}\
+             let suppressClick = false;\
+             function getChecked(){{ return items.filter(li => li.querySelector('.sel-cb').checked); }}\
+             function updateUI(){{\
+               const checked = getChecked();\
+               items.forEach(li => li.classList.toggle('selected', li.querySelector('.sel-cb').checked));\
+               const n = checked.length;\
+               countEl.textContent = n === 1 ? '1 seleccionado' : n + ' seleccionados';\
+               zipBtn.disabled = n === 0;\
+               zipLabel.textContent = n > 0 ? 'Descargar ZIP (' + n + ')' : 'Descargar ZIP';\
+               allBtn.textContent = (n === items.length && n > 0) ? 'Ninguno' : 'Todo';\
+             }}\
+             function setSelectMode(on){{\
+               b.classList.toggle('select-mode', on);\
+               if(toggleBtn){{ toggleBtn.querySelector('span').textContent = on ? 'Cancelar' : 'Seleccionar'; }}\
+               if(!on){{ items.forEach(li => {{ li.querySelector('.sel-cb').checked = false; }}); }}\
+               updateUI();\
+             }}\
+             window.__sharedxaiSetSelect = setSelectMode;\
+             if(toggleBtn){{ toggleBtn.addEventListener('click', () => setSelectMode(!b.classList.contains('select-mode'))); }}\
+             cancelBtn.addEventListener('click', () => setSelectMode(false));\
+             allBtn.addEventListener('click', () => {{\
+               const allChecked = getChecked().length === items.length;\
+               items.forEach(li => {{ li.querySelector('.sel-cb').checked = !allChecked; }});\
+               updateUI();\
+             }});\
+             zipBtn.addEventListener('click', () => {{\
+               const checked = getChecked();\
+               if(!checked.length) return;\
+               form.innerHTML = '';\
+               const d = document.createElement('input');\
+               d.type = 'hidden'; d.name = 'dir'; d.value = currentDir;\
+               form.appendChild(d);\
+               checked.forEach(li => {{\
+                 const inp = document.createElement('input');\
+                 inp.type = 'hidden'; inp.name = 'paths'; inp.value = li.dataset.path;\
+                 form.appendChild(inp);\
+               }});\
+               form.submit();\
+               setSelectMode(false);\
+             }});\
+             items.forEach(li => {{\
+               const cb = li.querySelector('.sel-cb');\
+               let pressTimer = null, startX = 0, startY = 0;\
+               li.addEventListener('touchstart', (e) => {{\
+                 if(b.classList.contains('select-mode') || e.touches.length !== 1) return;\
+                 const t = e.touches[0];\
+                 startX = t.clientX; startY = t.clientY;\
+                 pressTimer = setTimeout(() => {{\
+                   pressTimer = null;\
+                   suppressClick = true;\
+                   setSelectMode(true);\
+                   cb.checked = true;\
+                   updateUI();\
+                   if(navigator.vibrate) navigator.vibrate(20);\
+                   setTimeout(() => {{ suppressClick = false; }}, 350);\
+                 }}, 450);\
+               }}, {{ passive: true }});\
+               li.addEventListener('touchmove', (e) => {{\
+                 if(!pressTimer) return;\
+                 const t = e.touches[0];\
+                 if(Math.hypot(t.clientX - startX, t.clientY - startY) > 10){{ clearTimeout(pressTimer); pressTimer = null; }}\
+               }}, {{ passive: true }});\
+               const clearPress = () => {{ if(pressTimer){{ clearTimeout(pressTimer); pressTimer = null; }} }};\
+               li.addEventListener('touchend', clearPress);\
+               li.addEventListener('touchcancel', clearPress);\
+               li.addEventListener('contextmenu', (e) => {{\
+                 if(pressTimer || suppressClick || b.classList.contains('select-mode')){{ e.preventDefault(); }}\
+               }});\
+               li.addEventListener('click', (e) => {{\
+                 if(suppressClick){{ e.preventDefault(); return; }}\
+                 if(!b.classList.contains('select-mode')) return;\
+                 if(e.target !== cb){{ e.preventDefault(); cb.checked = !cb.checked; }}\
+                 updateUI();\
+               }});\
+             }});\
+             updateUI();\
+           }};\
+           if(!window.__sharedxaiEscBound){{\
+             window.__sharedxaiEscBound = true;\
+             document.addEventListener('keydown', (e) => {{\
+               if(e.key === 'Escape' && document.body.classList.contains('select-mode')){{ window.__sharedxaiSetSelect(false); }}\
+             }});\
+           }}\
+           window.__sharedxaiBind();\
+         }})();\
+         </script>"
+    );
+    let live_script = render_live_sync_script(&state_url, &initial_sig, "dir-view");
 
     Html(format!(
         "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='dir-view'>\
          <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span><span class='badge'>{mode_badge}</span>{logout_html}</div></div>\
          <div class='header-actions'>{view_switch_html}{dir_actions_desktop}<a class='btn-sec' href='{bundle_url}' target='_blank'>Ver bundle.txt</a></div></div>\
-         {path_nav}{entries_body_html}{dir_dl_mobile}{dir_select_footer}{view_script}</body></html>",
+         {path_nav}{entries_body_html}{dir_dl_mobile}{dir_select_footer}{dir_script}{live_script}</body></html>",
         html_escape(&root_name),
         html_escape(&root_name)
     ))
     .into_response()
+}
+
+fn render_live_sync_script(state_url: &str, initial_sig: &str, view_kind: &str) -> String {
+    let url_json = serde_json::to_string(state_url).unwrap_or_else(|_| "\"\"".to_string());
+    let sig_json = serde_json::to_string(initial_sig).unwrap_or_else(|_| "\"\"".to_string());
+    let kind_json = serde_json::to_string(view_kind).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        "<script>\
+         (function(){{\
+           const stateUrl = {url_json};\
+           const viewKind = {kind_json};\
+           let curSig = {sig_json};\
+           let busy = false;\
+           async function refreshDom(){{\
+             const res = await fetch(window.location.href, {{ cache: 'no-store', credentials: 'same-origin' }});\
+             if(!res.ok){{ window.location.reload(); return; }}\
+             const html = await res.text();\
+             const doc = new DOMParser().parseFromString(html, 'text/html');\
+             if(!doc.body || !doc.body.classList.contains(viewKind)){{ window.location.reload(); return; }}\
+             const y = window.scrollY;\
+             const keepGrid = document.body.classList.contains('grid-view');\
+             const keepSel = document.body.classList.contains('select-mode') && !!doc.getElementById('btn-toggle-select');\
+             doc.body.querySelectorAll('script').forEach(s => s.remove());\
+             document.body.innerHTML = doc.body.innerHTML;\
+             document.body.classList.toggle('grid-view', keepGrid);\
+             document.body.classList.toggle('select-mode', keepSel);\
+             if(window.__sharedxaiBind) window.__sharedxaiBind();\
+             if(keepSel && window.__sharedxaiSetSelect) window.__sharedxaiSetSelect(true);\
+             window.scrollTo(0, y);\
+           }}\
+           async function poll(){{\
+             if(busy || document.visibilityState !== 'visible') return;\
+             busy = true;\
+             try{{\
+               const r = await fetch(stateUrl, {{ cache: 'no-store', credentials: 'same-origin' }});\
+               if(r.status === 401 || r.status === 403){{ window.location.reload(); return; }}\
+               if(r.ok){{\
+                 const data = await r.json();\
+                 if(data && data.sig && data.sig !== curSig){{\
+                   curSig = data.sig;\
+                   await refreshDom();\
+                 }}\
+               }}\
+             }}catch(_){{}}\
+             finally{{ busy = false; }}\
+           }}\
+           setInterval(poll, 1200);\
+           document.addEventListener('visibilitychange', () => {{ if(document.visibilityState === 'visible') poll(); }});\
+         }})();\
+         </script>"
+    )
 }
 
 fn encode_path_segments(rel_posix: &str) -> String {

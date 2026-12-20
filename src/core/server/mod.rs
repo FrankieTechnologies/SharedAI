@@ -12,7 +12,7 @@ use axum::routing::{get, post};
 use axum::Router;
 use handlers::{
     browse_path, browse_root, download_raw, download_zip_path, download_zip_root,
-    download_zip_selected, get_bundle, view_inline,
+    download_zip_selected, get_bundle, get_share_state, view_inline,
 };
 use rand::distributions::Alphanumeric;
 use rand::Rng;
@@ -89,6 +89,7 @@ pub async fn start_server(
         .route("/{session}/{token}/auth", post(post_auth))
         .route("/{session}/{token}/logout", get(get_logout))
         .route("/{session}/{token}/bundle.txt", get(get_bundle))
+        .route("/{session}/{token}/_state", get(get_share_state))
         .route("/{session}/{token}/browse/{*rel_path}", get(browse_path))
         .route("/{session}/{token}/view/{*rel_path}", get(view_inline))
         .route("/{session}/{token}/raw/{*rel_path}", get(download_raw))
@@ -312,6 +313,114 @@ pub(super) fn resolve_share_and_auth(
         share: Box::new(share.clone()),
         wrong_attempt: false,
     }
+}
+
+pub(super) fn resolve_share_and_auth_readonly(
+    state: &AppState,
+    session: &str,
+    token: &str,
+    headers: &HeaderMap,
+    query_user: Option<&str>,
+    query_key: Option<&str>,
+) -> AuthOutcome {
+    let guard = state.shares.read().unwrap_or_else(|e| e.into_inner());
+    let Some(share) = guard
+        .iter()
+        .find(|s| s.active && s.session_name == session && s.secret_token == token)
+    else {
+        return AuthOutcome::Forbidden;
+    };
+
+    let Ok(root_canon) = fs::canonicalize(&share.root_dir) else {
+        return AuthOutcome::Forbidden;
+    };
+
+    if !share.requires_password() {
+        return AuthOutcome::Allowed {
+            share: Box::new(share.clone()),
+            root_canon,
+            profile: None,
+            used_query_user: None,
+            used_query_key: None,
+        };
+    }
+
+    if let Some(creds) = extract_creds_from_request(headers, query_user, query_key, session) {
+        if let Some(prof_opt) = share.authenticate(
+            &creds.mode,
+            creds.profile_id.as_deref(),
+            creds.username.as_deref(),
+            creds.password.as_deref(),
+        ) {
+            return AuthOutcome::Allowed {
+                share: Box::new(share.clone()),
+                root_canon,
+                profile: prof_opt.cloned().map(Box::new),
+                used_query_user: query_user
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())
+                    .map(|u| u.to_string()),
+                used_query_key: query_key.filter(|k| !k.is_empty()).map(|k| k.to_string()),
+            };
+        }
+        return AuthOutcome::NeedPassword {
+            share: Box::new(share.clone()),
+            wrong_attempt: true,
+        };
+    }
+
+    AuthOutcome::NeedPassword {
+        share: Box::new(share.clone()),
+        wrong_attempt: false,
+    }
+}
+
+pub(super) fn compute_share_signature(
+    share: &SharedFolder,
+    rules: &ScanRules,
+    profile: Option<&AccessProfile>,
+) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    fn hash_sorted_set(h: &mut DefaultHasher, set: &std::collections::HashSet<String>) {
+        let mut v: Vec<&str> = set.iter().map(String::as_str).collect();
+        v.sort_unstable();
+        v.len().hash(h);
+        for s in v {
+            s.hash(h);
+        }
+    }
+
+    let mut h = DefaultHasher::new();
+    share.active.hash(&mut h);
+    share.allow_downloads.hash(&mut h);
+    share.multi_user.hash(&mut h);
+    share.show_user_list.hash(&mut h);
+    share.global_access_enabled.hash(&mut h);
+    share.global_require_password.hash(&mut h);
+    share.global_password.hash(&mut h);
+    hash_sorted_set(&mut h, &share.hidden_paths);
+    hash_sorted_set(&mut h, &share.unhidden_paths);
+    hash_sorted_set(&mut h, &share.no_download_paths);
+
+    if let Some(p) = profile {
+        true.hash(&mut h);
+        p.id.hash(&mut h);
+        p.label.hash(&mut h);
+        p.allow_downloads.hash(&mut h);
+        hash_sorted_set(&mut h, &p.hidden_paths);
+        hash_sorted_set(&mut h, &p.unhidden_paths);
+        hash_sorted_set(&mut h, &p.no_download_paths);
+    } else {
+        false.hash(&mut h);
+    }
+
+    hash_sorted_set(&mut h, &rules.ignored_dirs);
+    hash_sorted_set(&mut h, &rules.ignored_files);
+    rules.max_file_bytes.hash(&mut h);
+
+    format!("{:016x}", h.finish())
 }
 
 async fn root_blocked() -> impl IntoResponse {
