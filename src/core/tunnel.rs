@@ -29,6 +29,23 @@ impl TunnelProvider {
         Self::Localtunnel,
     ];
 
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::CloudflareQuick => "cloudflare_quick",
+            Self::CloudflareNamed => "cloudflare_named",
+            Self::Ngrok => "ngrok",
+            Self::TailscaleFunnel => "tailscale_funnel",
+            Self::Pinggy => "pinggy",
+            Self::LocalhostRun => "localhost_run",
+            Self::Serveo => "serveo",
+            Self::Localtunnel => "localtunnel",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.id() == id)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::CloudflareQuick => "Cloudflare Quick Tunnel",

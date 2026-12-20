@@ -43,6 +43,7 @@ pub enum McpRightView {
     ConnectGuide,
     Security,
     FolderTree,
+    Settings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,6 +294,12 @@ impl AppState {
 
         let autostart_enabled =
             is_windows_autostart_enabled(AUTOSTART_REG_NAME) || config.autostart_with_windows;
+        let initial_provider = config
+            .last_stable_tunnel_provider
+            .as_deref()
+            .and_then(TunnelProvider::from_id)
+            .filter(|p| installed_cache.get(p).copied().unwrap_or(false))
+            .unwrap_or(TunnelProvider::CloudflareQuick);
 
         let port_buf = config.port.to_string();
         let session_buf = config.session_name.clone();
@@ -378,7 +385,7 @@ impl AppState {
             mcp_create_skip_jail: false,
             mcp_create_auto_approve: false,
             mcp_create_status: None,
-            selected_provider: TunnelProvider::CloudflareQuick,
+            selected_provider: initial_provider,
             installed_cache,
             installing_provider: None,
             running_server: None,
@@ -431,9 +438,15 @@ impl AppState {
         if state.selected_share_id.is_some() {
             state.refresh_selected_tree();
         }
-        // Si hay carpetas con auto_start activado, levantar automáticamente el servidor HTTP local
+        // Si hay carpetas o perfiles MCP con auto_start activado, levantar automáticamente
+        // el servidor HTTP y el túnel usando el último proveedor estable que funcionó.
         if any_auto_start {
-            state.start_server_and_tunnel(false);
+            let can_tunnel = state
+                .installed_cache
+                .get(&state.selected_provider)
+                .copied()
+                .unwrap_or(false);
+            state.start_server_and_tunnel(can_tunnel);
         }
 
         state
@@ -1154,6 +1167,13 @@ impl AppState {
                     self.push_log(LogSource::Tunnel, format!("URL pública detectada: {url}"));
                     self.public_url = Some(url.clone());
                     self.mcp_runtime.set_public_url(Some(url));
+                    let stable_id = self.selected_provider.id().to_string();
+                    if self.config.last_stable_tunnel_provider.as_deref()
+                        != Some(stable_id.as_str())
+                    {
+                        self.config.last_stable_tunnel_provider = Some(stable_id);
+                        self.config.save();
+                    }
                 }
                 TunnelEvent::Exited(msg) => {
                     self.push_log(LogSource::Tunnel, msg);

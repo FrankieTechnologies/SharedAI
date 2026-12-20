@@ -543,7 +543,7 @@ pub(super) fn render_right_settings(
                 ui,
                 pal,
                 "Auto-iniciar",
-                "Activa este shared automáticamente al abrir la app.",
+                "Activa este shared y levanta el túnel automáticamente al abrir la app usando el último proveedor estable.",
                 share.auto_start,
             ) {
                 if let Ok(mut guard) = state.shares.write() {

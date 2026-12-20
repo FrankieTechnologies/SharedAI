@@ -13,7 +13,7 @@ use egui::{
     Vec2,
 };
 use guide::render_mcp_connect_guide;
-use overview::render_mcp_overview;
+use overview::{render_mcp_overview, render_mcp_settings};
 use security::render_mcp_security;
 use tree::render_mcp_folder_tree_view;
 
@@ -302,7 +302,13 @@ fn paint_mcp_row_content(
         .and_then(|d| d.file_name())
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "Sin carpeta".to_string());
-    let sub = format!("{} · {} · {} req", p.security_preset_label(), folder_tag, p.req_count);
+    let auto_tag = if p.auto_start { " · Auto" } else { "" };
+    let sub = format!(
+        "{} · {} · {} req{auto_tag}",
+        p.security_preset_label(),
+        folder_tag,
+        p.req_count
+    );
     let max_txt_w = (rect.width() - 130.0).max(50.0);
     let title_trunc = truncate_text_to_width(ui.painter(), &p.name, semibold(13.0), max_txt_w);
     let sub_trunc =
@@ -406,6 +412,7 @@ fn render_mcp_detail_right(
         McpRightView::ConnectGuide => render_mcp_connect_guide(state, ctx, ui, pal, &profile),
         McpRightView::Security => render_mcp_security(state, ui, pal, &profile),
         McpRightView::FolderTree => render_mcp_folder_tree_view(state, ui, pal, &profile),
+        McpRightView::Settings => render_mcp_settings(state, ui, pal, &profile),
     }
 }
 

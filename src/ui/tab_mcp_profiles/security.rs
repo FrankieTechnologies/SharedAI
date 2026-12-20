@@ -3,7 +3,7 @@ use crate::core::mcp::{generate_mcp_token, McpProfile};
 use crate::ui::icons::{semibold, Icon};
 use crate::ui::state::{AppState, McpRightView};
 use crate::ui::theme::ThemePalette;
-use crate::ui::widgets::{paint_divider, paint_status_badge, secondary_btn, setting_toggle_row};
+use crate::ui::widgets::{paint_status_badge, secondary_btn, setting_toggle_row};
 use egui::{
     Align, Color32, CornerRadius, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
 };
@@ -144,21 +144,6 @@ pub(super) fn render_mcp_security(
                 next.auto_approve,
             ) {
                 next.auto_approve = !next.auto_approve;
-                mutated = true;
-            }
-
-            ui.add_space(8.0);
-            paint_divider(ui, pal);
-            ui.add_space(8.0);
-
-            if setting_toggle_row(
-                ui,
-                pal,
-                concat!("Activar al iniciar ", crate::app_name!()),
-                "Mantiene este perfil MCP activo automáticamente al abrir la app",
-                next.auto_start,
-            ) {
-                next.auto_start = !next.auto_start;
                 mutated = true;
             }
 

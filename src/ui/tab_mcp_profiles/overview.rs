@@ -1,3 +1,4 @@
+use super::render_back_header;
 use crate::core::mcp::McpProfile;
 use crate::core::tunnel::TunnelProvider;
 use crate::ui::icons::{
@@ -7,8 +8,8 @@ use crate::ui::state::{AppState, AppTab, McpRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
     action_nav_card, info_link_panel_tile_w, paint_divider, paint_status_badge, primary_cta_btn,
-    secondary_btn, small_secondary_btn, styled_singleline_input, token_copy_tile_w,
-    truncate_text_to_width, McpLinkTileAction, TokenTileAction,
+    secondary_btn, setting_toggle_row, small_secondary_btn, styled_singleline_input,
+    token_copy_tile_w, truncate_text_to_width, McpLinkTileAction, TokenTileAction,
 };
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
@@ -112,6 +113,47 @@ pub(super) fn render_mcp_overview(
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Botón de configuración a la derecha del badge de estado (igual que en Compartidos)
+                let (cfg_r, cfg_resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                if cfg_resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                ui.painter().rect(
+                    cfg_r,
+                    CornerRadius::same(7),
+                    if cfg_resp.hovered() {
+                        pal.surface_elevated
+                    } else {
+                        pal.surface
+                    },
+                    Stroke::new(
+                        1.0,
+                        if cfg_resp.hovered() {
+                            pal.accent_border
+                        } else {
+                            pal.outline
+                        },
+                    ),
+                    StrokeKind::Inside,
+                );
+                paint_glyph(
+                    ui.painter(),
+                    cfg_r.center(),
+                    Icon::Settings,
+                    15.0,
+                    if cfg_resp.hovered() {
+                        pal.on_surface
+                    } else {
+                        pal.on_surface_muted
+                    },
+                );
+                if cfg_resp
+                    .on_hover_text("Configuración del perfil MCP")
+                    .clicked()
+                {
+                    state.mcp_right_view = McpRightView::Settings;
+                }
+                ui.add_space(6.0);
                 let badge = if !profile.active {
                     "Inactivo"
                 } else if is_public && srv_running {
@@ -502,4 +544,55 @@ fn render_expose_provider_popup(
     {
         state.mcp_expose_menu_open = false;
     }
+}
+
+pub(super) fn render_mcp_settings(
+    state: &mut AppState,
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    profile: &McpProfile,
+) {
+    if render_back_header(ui, pal, "Configuración del perfil MCP", |_| {}) {
+        state.mcp_right_view = McpRightView::Overview;
+        return;
+    }
+    ui.add_space(8.0);
+    let stable_label = state
+        .config
+        .last_stable_tunnel_provider
+        .as_deref()
+        .and_then(TunnelProvider::from_id)
+        .map(|p| p.label())
+        .unwrap_or_else(|| state.selected_provider.label());
+
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            if setting_toggle_row(
+                ui,
+                pal,
+                "Auto-iniciar",
+                "Activa este perfil MCP y levanta el túnel automáticamente al abrir la app usando el último proveedor estable.",
+                profile.auto_start,
+            ) {
+                if let Ok(mut guard) = state.mcp_profiles.write() {
+                    if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+                        p.auto_start = !p.auto_start;
+                    }
+                }
+                state.save_mcp_now();
+            }
+            ui.add_space(8.0);
+            paint_divider(ui, pal);
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(format!("Proveedor para auto-inicio: {stable_label}"))
+                    .size(11.0)
+                    .color(pal.on_surface_muted),
+            );
+        });
 }

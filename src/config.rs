@@ -68,6 +68,7 @@ pub struct AppConfig {
     pub cf_named_domain: String,
     pub ngrok_authtoken: String,
     pub pinggy_token: String,
+    pub last_stable_tunnel_provider: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -91,6 +92,7 @@ impl Default for AppConfig {
             cf_named_domain: String::new(),
             ngrok_authtoken: String::new(),
             pinggy_token: String::new(),
+            last_stable_tunnel_provider: None,
         }
     }
 }
