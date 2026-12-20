@@ -1,13 +1,12 @@
 use crate::config::{mask_token, AppConfig};
 use crate::core::tunnel::TunnelProvider;
 use crate::platform::{apply_win32_dwm_to_title, hide_window_win32, read_windows_accent_hex};
-use crate::ui::icons::{paint_glyph, semibold, Icon};
+use crate::ui::icons::{paint_custom_icon, paint_glyph, semibold, CustomIcon, Icon};
 use crate::ui::state::{AppState, CredSection, OptionsTab};
 use crate::ui::theme::{apply_egui_visuals, parse_hex_rgb, ThemePalette};
 use crate::ui::widgets::{
     paint_chrome_btn, paint_color_hex_chip, paint_divider, setting_toggle_row, small_accent_btn,
-    small_danger_btn, small_secondary_btn, styled_password_input, styled_singleline_input,
-    toggle_switch,
+    small_secondary_btn, styled_password_input, styled_singleline_input, toggle_switch,
 };
 use color_picker::{
     render_color_palette_strip, render_hsv_color_popover as cp_render_hsv_color_popover,
@@ -609,6 +608,90 @@ enum TokenRowAction {
     Clear,
 }
 
+fn accent_icon_btn(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    icon: Icon,
+    tip: &str,
+    w: f32,
+    h: f32,
+) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    ui.painter().rect_filled(
+        r,
+        CornerRadius::same(8),
+        if resp.hovered() {
+            pal.accent.gamma_multiply(0.92)
+        } else {
+            pal.accent
+        },
+    );
+    paint_glyph(ui.painter(), r.center(), icon, 15.0, pal.on_accent);
+    resp.on_hover_text(tip).clicked()
+}
+
+fn secondary_icon_box_btn(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    icon: Icon,
+    tip: &str,
+    danger: bool,
+) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(30.0, 26.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let (bg, border, fg) = if danger {
+        (
+            pal.red_soft,
+            pal.red_border,
+            pal.red_disconnect,
+        )
+    } else if resp.hovered() {
+        (pal.surface_elevated, pal.accent_border, pal.accent)
+    } else {
+        (pal.surface_elevated, pal.outline, pal.on_surface_muted)
+    };
+    ui.painter().rect(
+        r,
+        CornerRadius::same(7),
+        bg,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+    paint_glyph(ui.painter(), r.center(), icon, 14.0, fg);
+    resp.on_hover_text(tip).clicked()
+}
+
+fn secondary_custom_icon_box_btn(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    icon: CustomIcon,
+    tip: &str,
+) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(30.0, 26.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let (border, fg) = if resp.hovered() {
+        (pal.accent_border, pal.accent)
+    } else {
+        (pal.outline, pal.on_surface_muted)
+    };
+    ui.painter().rect(
+        r,
+        CornerRadius::same(7),
+        pal.surface_elevated,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+    paint_custom_icon(ui, r.center(), 14.5, icon, fg);
+    resp.on_hover_text(tip).clicked()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_masked_token_row(
     ui: &mut egui::Ui,
@@ -647,21 +730,21 @@ fn render_masked_token_row(
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if has_token {
-                if small_danger_btn(ui, pal, "Borrar", 64.0, 26.0) {
+                if secondary_icon_box_btn(ui, pal, Icon::Trash, "Borrar", true) {
                     *editing = false;
                     new_buf.clear();
                     action = TokenRowAction::Clear;
                 }
                 ui.add_space(6.0);
             }
-            let btn_lbl = if *editing {
-                "Cancelar"
+            let toggle_clicked = if *editing {
+                secondary_icon_box_btn(ui, pal, Icon::X, "Cancelar", false)
             } else if has_token {
-                "Cambiar"
+                secondary_icon_box_btn(ui, pal, Icon::SquarePen, "Cambiar", false)
             } else {
-                "Agregar"
+                secondary_custom_icon_box_btn(ui, pal, CustomIcon::KeyRoundPlus, "Agregar")
             };
-            if small_secondary_btn(ui, pal, btn_lbl, 74.0, 26.0) {
+            if toggle_clicked {
                 *editing = !*editing;
                 new_buf.clear();
             }
@@ -671,13 +754,13 @@ fn render_masked_token_row(
     if *editing {
         ui.add_space(8.0);
         let row_w = ui.available_width();
-        let save_w = 78.0;
-        let gap = 8.0;
+        let save_w = 34.0;
+        let gap = 6.0;
         let input_w = (row_w - save_w - gap).max(120.0);
         ui.horizontal(|ui| {
             styled_password_input(ui, pal, new_buf, input_w, 30.0, hint);
             ui.add_space(gap);
-            if small_accent_btn(ui, pal, "Guardar", save_w, 30.0) {
+            if accent_icon_btn(ui, pal, Icon::Save, "Guardar", save_w, 30.0) {
                 let clean = new_buf.trim().to_string();
                 if !clean.is_empty() {
                     *editing = false;
@@ -1319,7 +1402,7 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let name_w = 124.0;
-                        let btn_w = 76.0;
+                        let btn_w = 34.0;
                         let url_w = (bw - name_w - btn_w - 8.0).max(120.0);
                         styled_singleline_input(
                             ui,
@@ -1339,7 +1422,7 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                             "https://mi-worker.subdominio.workers.dev",
                         );
                         ui.add_space(4.0);
-                        if small_accent_btn(ui, pal, "Agregar", btn_w, 30.0) {
+                        if accent_icon_btn(ui, pal, Icon::GlobePlus, "Agregar Worker", btn_w, 30.0) {
                             let name = state.new_cf_worker_name_buf.clone();
                             let url = state.new_cf_worker_url_buf.clone();
                             if state.config.add_or_update_cf_worker(&name, &url).is_some() {

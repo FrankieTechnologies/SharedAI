@@ -1,6 +1,6 @@
 [package]
 name = "ftp-for-ai"
-version = "0.8.2"
+version = "0.8.3"
 edition = "2021"
 description = "Comparte carpetas locales para IA mediante servidor HTTP embebido, túneles o GitHub Gists"
 
