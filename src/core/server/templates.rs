@@ -172,7 +172,7 @@ const STYLE: &str = r#"
   .group-label { display: none; font-size: 12px; font-weight: 600; color: #9ca3af; letter-spacing: 0.04em; text-transform: uppercase; margin: 16px 0 8px 2px; }
   .group-label:first-child { margin-top: 0; }
   .list { list-style: none; padding: 0; margin: 0; }
-  .list li { padding: 11px 14px; border-bottom: 1px solid #262626; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .list li { padding: 11px 14px; border: 0 solid transparent; border-bottom: 1px solid #262626; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .entries-wrap > .list:last-of-type li:last-child { border-bottom: none; }
   .list li:hover { background: #262626; }
   .entry-head { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
@@ -901,6 +901,7 @@ pub(super) fn render_browse(
 
     Html(format!(
         "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='dir-view'>\
+         <script>try{{if(localStorage.getItem('sharedai_view_mode')==='grid')document.body.classList.add('grid-view');}}catch(_){{}}</script>\
          <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span><span class='badge'>{mode_badge}</span>{logout_html}</div></div>\
          <div class='header-actions'>{view_switch_html}{dir_actions_desktop}<a class='btn-sec' href='{bundle_url}' target='_blank'>Ver bundle.txt</a></div></div>\
          {path_nav}{entries_body_html}{dir_dl_mobile}{dir_select_footer}{dir_script}{live_script}</body></html>",
