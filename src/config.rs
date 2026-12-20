@@ -47,6 +47,12 @@ pub const DEFAULT_IGNORED_FILES: &[&str] = &[
     "mcp_profiles.json",
 ];
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudflareWorkerEntry {
+    pub name: String,
+    pub url: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -66,6 +72,10 @@ pub struct AppConfig {
     pub ignored_files: Vec<String>,
     pub cf_named_token: String,
     pub cf_named_domain: String,
+    pub cf_worker_url: String,
+    pub cf_workers: Vec<CloudflareWorkerEntry>,
+    pub ts_docker_authkey: String,
+    pub ts_docker_hostname: String,
     pub ngrok_authtoken: String,
     pub pinggy_token: String,
     pub last_stable_tunnel_provider: Option<String>,
@@ -90,6 +100,10 @@ impl Default for AppConfig {
             ignored_files: DEFAULT_IGNORED_FILES.iter().map(|s| (*s).to_string()).collect(),
             cf_named_token: String::new(),
             cf_named_domain: String::new(),
+            cf_worker_url: String::new(),
+            cf_workers: Vec::new(),
+            ts_docker_authkey: String::new(),
+            ts_docker_hostname: "ftp-for-ai".to_string(),
             ngrok_authtoken: String::new(),
             pinggy_token: String::new(),
             last_stable_tunnel_provider: None,
@@ -129,6 +143,7 @@ impl AppConfig {
                 let mut needs_migrate = false;
                 for tok in [
                     &mut cfg.cf_named_token,
+                    &mut cfg.ts_docker_authkey,
                     &mut cfg.ngrok_authtoken,
                     &mut cfg.pinggy_token,
                 ] {
@@ -150,6 +165,7 @@ impl AppConfig {
         let path = Self::config_path();
         let mut to_save = self.clone();
         to_save.cf_named_token = protect_secret(&to_save.cf_named_token);
+        to_save.ts_docker_authkey = protect_secret(&to_save.ts_docker_authkey);
         to_save.ngrok_authtoken = protect_secret(&to_save.ngrok_authtoken);
         to_save.pinggy_token = protect_secret(&to_save.pinggy_token);
         if let Ok(raw) = serde_json::to_string_pretty(&to_save) {

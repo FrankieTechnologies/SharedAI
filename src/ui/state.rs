@@ -218,6 +218,9 @@ pub struct AppState {
     pub editing_ngrok_token: bool,
     pub new_pinggy_token_buf: String,
     pub editing_pinggy_token: bool,
+    pub new_cf_worker_name_buf: String,
+    pub new_cf_worker_url_buf: String,
+    pub cf_worker_picker_open: bool,
     pub gist_subfolder_buf: String,
     pub gist_patterns_buf: String,
     pub gist_desc_buf: String,
@@ -407,6 +410,9 @@ impl AppState {
             editing_ngrok_token: false,
             new_pinggy_token_buf: String::new(),
             editing_pinggy_token: false,
+            new_cf_worker_name_buf: String::new(),
+            new_cf_worker_url_buf: String::new(),
+            cf_worker_picker_open: false,
             gist_subfolder_buf: String::new(),
             gist_patterns_buf: String::new(),
             gist_desc_buf: String::new(),
@@ -927,9 +933,29 @@ impl AppState {
                     Some("Ingresa el token o nombre del Cloudflare Named Tunnel.".to_string());
                 return;
             }
+            if provider == TunnelProvider::CloudflareWorker
+                && self.config.cf_worker_url.trim().is_empty()
+            {
+                self.status_error =
+                    Some("Ingresa la URL estática de tu Cloudflare Worker (*.workers.dev).".to_string());
+                return;
+            }
+            if provider == TunnelProvider::TailscaleMultiNode
+                && self.config.ts_docker_authkey.trim().is_empty()
+            {
+                self.status_error =
+                    Some("Ingresa una Auth Key de Tailscale (tskey-auth-...) para el nodo Docker.".to_string());
+                return;
+            }
             let tx = self.tunnel_ev_tx.clone();
             let extra = match provider {
                 TunnelProvider::CloudflareNamed => self.config.cf_named_token.clone(),
+                TunnelProvider::CloudflareWorker => self.config.cf_worker_url.clone(),
+                TunnelProvider::TailscaleMultiNode => format!(
+                    "{}\n{}",
+                    self.config.ts_docker_authkey.trim(),
+                    self.config.ts_docker_hostname.trim()
+                ),
                 TunnelProvider::Ngrok => self.config.ngrok_authtoken.clone(),
                 TunnelProvider::Pinggy => self.config.pinggy_token.clone(),
                 _ => String::new(),
@@ -948,6 +974,13 @@ impl AppState {
                             };
                             self.public_url = Some(url.clone());
                             self.mcp_runtime.set_public_url(Some(url.clone()));
+                            let stable_id = provider.id().to_string();
+                            if self.config.last_stable_tunnel_provider.as_deref()
+                                != Some(stable_id.as_str())
+                            {
+                                self.config.last_stable_tunnel_provider = Some(stable_id);
+                                self.config.save();
+                            }
                             self.push_log(
                                 LogSource::Tunnel,
                                 format!("Dominio configurado para Cloudflare Named Tunnel: {url}"),

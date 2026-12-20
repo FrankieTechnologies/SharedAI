@@ -9,8 +9,10 @@ use tokio::sync::mpsc;
 pub enum TunnelProvider {
     CloudflareQuick,
     CloudflareNamed,
+    CloudflareWorker,
     Ngrok,
     TailscaleFunnel,
+    TailscaleMultiNode,
     Pinggy,
     LocalhostRun,
     Serveo,
@@ -18,11 +20,13 @@ pub enum TunnelProvider {
 }
 
 impl TunnelProvider {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::CloudflareQuick,
         Self::CloudflareNamed,
+        Self::CloudflareWorker,
         Self::Ngrok,
         Self::TailscaleFunnel,
+        Self::TailscaleMultiNode,
         Self::Pinggy,
         Self::LocalhostRun,
         Self::Serveo,
@@ -33,8 +37,10 @@ impl TunnelProvider {
         match self {
             Self::CloudflareQuick => "cloudflare_quick",
             Self::CloudflareNamed => "cloudflare_named",
+            Self::CloudflareWorker => "cloudflare_worker",
             Self::Ngrok => "ngrok",
             Self::TailscaleFunnel => "tailscale_funnel",
+            Self::TailscaleMultiNode => "tailscale_multinode",
             Self::Pinggy => "pinggy",
             Self::LocalhostRun => "localhost_run",
             Self::Serveo => "serveo",
@@ -50,8 +56,10 @@ impl TunnelProvider {
         match self {
             Self::CloudflareQuick => "Cloudflare Quick Tunnel",
             Self::CloudflareNamed => "Cloudflare Named Tunnel",
+            Self::CloudflareWorker => "Cloudflare Worker (Tailscale)",
             Self::Ngrok => "ngrok",
             Self::TailscaleFunnel => "Tailscale Funnel",
+            Self::TailscaleMultiNode => "Tailscale Multi-Nodo (Docker)",
             Self::Pinggy => "Pinggy (SSH)",
             Self::LocalhostRun => "localhost.run (SSH)",
             Self::Serveo => "Serveo (SSH)",
@@ -63,8 +71,10 @@ impl TunnelProvider {
         match self {
             Self::CloudflareQuick => "trycloudflare.com · Sin cuenta",
             Self::CloudflareNamed => "Cuenta gratuita · Dominio propio",
+            Self::CloudflareWorker => "*.workers.dev · Dominio estático gratis",
             Self::Ngrok => "Túnel rápido con Authtoken gratuito",
             Self::TailscaleFunnel => "Cuenta gratuita · Sin advertencias",
+            Self::TailscaleMultiNode => "Hostname .ts.net propio por contenedor",
             Self::Pinggy => "Túnel directo por OpenSSH",
             Self::LocalhostRun => "Túnel gratuito por SSH (sin clave)",
             Self::Serveo => "Túnel SSH ligero en serveo.net",
@@ -75,8 +85,9 @@ impl TunnelProvider {
     pub fn binary_name(self) -> &'static str {
         match self {
             Self::CloudflareQuick | Self::CloudflareNamed => "cloudflared",
+            Self::CloudflareWorker | Self::TailscaleFunnel => "tailscale",
+            Self::TailscaleMultiNode => "docker",
             Self::Ngrok => "ngrok",
-            Self::TailscaleFunnel => "tailscale",
             Self::Pinggy | Self::LocalhostRun | Self::Serveo => "ssh",
             Self::Localtunnel => "lt",
         }
@@ -86,7 +97,8 @@ impl TunnelProvider {
         match self {
             Self::CloudflareQuick | Self::CloudflareNamed => Some("Cloudflare.cloudflared"),
             Self::Ngrok => Some("Ngrok.Ngrok"),
-            Self::TailscaleFunnel => Some("Tailscale.Tailscale"),
+            Self::CloudflareWorker | Self::TailscaleFunnel => Some("Tailscale.Tailscale"),
+            Self::TailscaleMultiNode => Some("Docker.DockerDesktop"),
             _ => None,
         }
     }
@@ -98,9 +110,11 @@ impl TunnelProvider {
     pub fn url_regex(self) -> Option<&'static str> {
         match self {
             Self::CloudflareQuick => Some(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com"),
-            Self::CloudflareNamed => None,
+            Self::CloudflareNamed | Self::CloudflareWorker => None,
             Self::Ngrok => Some(r"https://[a-zA-Z0-9-]+\.ngrok[a-zA-Z0-9-]*\.(?:app|dev|io)"),
-            Self::TailscaleFunnel => Some(r"https://[a-zA-Z0-9.-]+\.ts\.net(?::\d+)?"),
+            Self::TailscaleFunnel | Self::TailscaleMultiNode => {
+                Some(r"https://[a-zA-Z0-9.-]+\.ts\.net(?::\d+)?")
+            }
             Self::Pinggy => Some(r"https://[a-zA-Z0-9.-]+\.pinggy\.(?:link|io)"),
             Self::LocalhostRun => Some(r"https://[a-zA-Z0-9-]+\.(?:app\.)?lhr\.life"),
             Self::Serveo => Some(r"https://[a-zA-Z0-9-]+\.serveo(?:usercontent)?\.net"),
@@ -135,10 +149,57 @@ impl TunnelProvider {
                     "logfmt".into(),
                 ],
             ),
-            Self::TailscaleFunnel => (
+            Self::CloudflareWorker | Self::TailscaleFunnel => (
                 "tailscale".into(),
                 vec!["funnel".into(), format!("http://127.0.0.1:{p}")],
             ),
+            Self::TailscaleMultiNode => {
+                let mut parts = extra_token.splitn(2, '\n');
+                let authkey = parts.next().unwrap_or("").trim();
+                let raw_host = parts.next().unwrap_or("ftp-for-ai").trim();
+                let host: String = raw_host
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || c == '-' {
+                            c.to_ascii_lowercase()
+                        } else {
+                            '-'
+                        }
+                    })
+                    .collect::<String>()
+                    .trim_matches('-')
+                    .to_string();
+                let host = if host.is_empty() {
+                    "ftp-for-ai".to_string()
+                } else {
+                    host
+                };
+                let container_name = format!("ftp-for-ai-ts-{host}");
+                let script = format!(
+                    "tailscaled --tun=userspace-networking --statedir=/tmp/ts & \
+                     sleep 3 && \
+                     tailscale up --authkey=\"$TS_AUTHKEY\" --hostname=\"$TS_HOSTNAME\" && \
+                     tailscale funnel http://host.docker.internal:{p}"
+                );
+                (
+                    "docker".into(),
+                    vec![
+                        "run".into(),
+                        "--rm".into(),
+                        "--name".into(),
+                        container_name,
+                        "-e".into(),
+                        format!("TS_AUTHKEY={authkey}"),
+                        "-e".into(),
+                        format!("TS_HOSTNAME={host}"),
+                        "--add-host=host.docker.internal:host-gateway".into(),
+                        "tailscale/tailscale:latest".into(),
+                        "sh".into(),
+                        "-c".into(),
+                        script,
+                    ],
+                )
+            }
             Self::Pinggy => {
                 let target = if extra_token.trim().is_empty() {
                     "a.pinggy.io".to_string()
@@ -255,7 +316,7 @@ fn pick_free_tailscale_funnel_port() -> Option<u16> {
 
 /// Lee `tailscale status --json` para obtener el `Self.DNSName` (p. ej. `hector-master.tailf1d264.ts.net`)
 /// sin depender de que `tailscale funnel` imprima inmediatamente por stdout al estar en pipe.
-fn detect_tailscale_dns_name() -> Option<String> {
+pub fn detect_tailscale_dns_name() -> Option<String> {
     let mut cmd = std::process::Command::new("tailscale");
     cmd.args(["status", "--json"]);
     cmd.stdin(Stdio::null())
@@ -292,7 +353,10 @@ pub fn spawn_tunnel(
 ) -> Result<RunningTunnel> {
     let (program, mut args) = provider.build_args(port, extra_token);
     let mut tailscale_detected_url: Option<String> = None;
-    if provider == TunnelProvider::TailscaleFunnel {
+    if matches!(
+        provider,
+        TunnelProvider::TailscaleFunnel | TunnelProvider::CloudflareWorker
+    ) {
         let Some(funnel_port) = pick_free_tailscale_funnel_port() else {
             anyhow::bail!(
                 "Todos los puertos de Tailscale Funnel (443, 8443, 10000) están ocupados."
@@ -309,12 +373,31 @@ pub fn spawn_tunnel(
             ];
         }
         if let Some(dns) = detect_tailscale_dns_name() {
-            let url = if funnel_port == 443 {
+            let ts_url = if funnel_port == 443 {
                 format!("https://{dns}")
             } else {
                 format!("https://{dns}:{funnel_port}")
             };
-            tailscale_detected_url = Some(url);
+            if provider == TunnelProvider::CloudflareWorker {
+                let _ = ev_tx.send(TunnelEvent::Log(format!(
+                    "Upstream Tailscale Funnel activo para Worker: {ts_url}"
+                )));
+                let raw_worker = extra_token.trim().trim_end_matches('/');
+                if !raw_worker.is_empty() {
+                    let w_url = if raw_worker.starts_with("http://")
+                        || raw_worker.starts_with("https://")
+                    {
+                        raw_worker.to_string()
+                    } else {
+                        format!("https://{raw_worker}")
+                    };
+                    tailscale_detected_url = Some(w_url);
+                } else {
+                    tailscale_detected_url = Some(ts_url);
+                }
+            } else {
+                tailscale_detected_url = Some(ts_url);
+            }
         }
     }
     let mut cmd = if cfg!(windows) && provider == TunnelProvider::Localtunnel {

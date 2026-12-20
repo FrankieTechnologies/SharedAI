@@ -45,11 +45,15 @@ pub fn paint_provider_logo(
 ) {
     use crate::core::tunnel::TunnelProvider;
     let (uri, bytes): (&'static str, &'static [u8]) = match provider {
-        TunnelProvider::CloudflareQuick | TunnelProvider::CloudflareNamed => {
+        TunnelProvider::CloudflareQuick
+        | TunnelProvider::CloudflareNamed
+        | TunnelProvider::CloudflareWorker => {
             ("bytes://provider_cloudflare.svg", SVG_CLOUDFLARE)
         }
         TunnelProvider::Ngrok => ("bytes://provider_ngrok.svg", SVG_NGROK),
-        TunnelProvider::TailscaleFunnel => ("bytes://provider_tailscale.svg", SVG_TAILSCALE),
+        TunnelProvider::TailscaleFunnel | TunnelProvider::TailscaleMultiNode => {
+            ("bytes://provider_tailscale.svg", SVG_TAILSCALE)
+        }
         TunnelProvider::Pinggy => ("bytes://provider_pinggy.svg", SVG_PINGGY),
         TunnelProvider::LocalhostRun => ("bytes://provider_localhost_run.svg", SVG_LOCALHOST_RUN),
         TunnelProvider::Serveo => ("bytes://provider_serveo.svg", SVG_SERVEO),

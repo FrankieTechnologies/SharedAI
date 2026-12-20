@@ -1,9 +1,10 @@
 use crate::core::mcp::{generate_mcp_token, generate_uuid_v4, McpProfile};
+use crate::core::tunnel::TunnelProvider;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::AppState;
 use crate::ui::tab_tunnel::{
-    provider_needs_token_setup, render_provider_list, render_provider_status_card,
-    render_provider_token_section,
+    provider_needs_token_setup, render_cf_worker_selector, render_provider_list,
+    render_provider_status_card, render_provider_token_section,
 };
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
@@ -199,6 +200,10 @@ fn render_right_panel(
             ui.label(RichText::new(err).size(11.5).color(pal.red_disconnect));
         }
         return;
+    }
+
+    if provider == TunnelProvider::CloudflareWorker {
+        render_cf_worker_selector(state, ui, pal);
     }
 
     let active_profile: Option<McpProfile> = if srv_running {

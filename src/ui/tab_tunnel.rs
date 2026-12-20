@@ -374,6 +374,8 @@ pub(crate) fn render_provider_status_card(
 pub(crate) fn provider_needs_token_setup(state: &AppState, provider: TunnelProvider) -> bool {
     match provider {
         TunnelProvider::CloudflareNamed => state.cf_named_buf.trim().is_empty(),
+        TunnelProvider::CloudflareWorker => state.config.cf_worker_url.trim().is_empty(),
+        TunnelProvider::TailscaleMultiNode => state.config.ts_docker_authkey.trim().is_empty(),
         TunnelProvider::Ngrok => state.config.ngrok_authtoken.trim().is_empty(),
         _ => false,
     }
@@ -445,6 +447,119 @@ pub(crate) fn render_provider_token_section(
                     ),
                     "4. Pega el token arriba; se guarda cifrado automáticamente para iniciar el túnel.",
                 ],
+                Some(("one.dash.cloudflare.com", "https://one.dash.cloudflare.com")),
+            );
+        }
+        TunnelProvider::CloudflareWorker => {
+            render_cf_worker_selector(state, ui, pal);
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("URL estática de tu Cloudflare Worker (*.workers.dev)")
+                    .size(11.5)
+                    .color(pal.on_surface_muted),
+            );
+            ui.add_space(4.0);
+            let w = ui.available_width();
+            let resp = styled_singleline_input(
+                ui,
+                pal,
+                &mut state.config.cf_worker_url,
+                w,
+                32.0,
+                "Ej: https://mcp-equipo.tu-subdominio.workers.dev",
+            );
+            if resp.changed() {
+                state.config.save();
+            }
+            ui.add_space(8.0);
+            if secondary_btn(
+                ui,
+                pal,
+                if state.is_copied("cf_worker_js") {
+                    Icon::Check
+                } else {
+                    Icon::Copy
+                },
+                if state.is_copied("cf_worker_js") {
+                    "Script Worker copiado"
+                } else {
+                    "Copiar script Worker (JS) para Cloudflare"
+                },
+            ) {
+                let ts_host = crate::core::tunnel::detect_tailscale_dns_name()
+                    .unwrap_or_else(|| "tu-pc.tailnet.ts.net".to_string());
+                let worker_script = format!(
+                    "export default {{\n  async fetch(request) {{\n    const upstream = \"https://{ts_host}:8443\";\n    const inUrl = new URL(request.url);\n    const target = upstream + inUrl.pathname + inUrl.search;\n    const headers = new Headers(request.headers);\n    headers.set(\"X-Public-Origin\", inUrl.origin);\n    return fetch(new Request(target, {{\n      method: request.method,\n      headers,\n      body: request.method === \"GET\" || request.method === \"HEAD\" ? undefined : request.body,\n      redirect: \"manual\"\n    }}));\n  }}\n}};"
+                );
+                state.copy_text(&ui.ctx().clone(), "cf_worker_js", &worker_script);
+            }
+            ui.add_space(10.0);
+            render_token_instructions_card(
+                ui,
+                pal,
+                "Cómo exponer con Cloudflare Worker + Tailscale Funnel",
+                &[
+                    "1. Entra a dash.cloudflare.com → Build → Compute → Workers & Pages.",
+                    "2. Pulsa '+ Create application' → 'Start with Hello World!', ponle un nombre y pulsa Deploy.",
+                    "3. Pulsa 'Edit code', reemplaza el código por el script copiado arriba (revisa :8443 o :443) y pulsa Deploy.",
+                    "4. Copia tu URL *.workers.dev y pégala arriba (puedes guardar varios Workers en Configuración → Cloudflare Workers).",
+                ],
+                Some(("dash.cloudflare.com", "https://dash.cloudflare.com")),
+            );
+        }
+        TunnelProvider::TailscaleMultiNode => {
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("Auth Key de Tailscale (tskey-auth-...)")
+                    .size(11.5)
+                    .color(pal.on_surface_muted),
+            );
+            ui.add_space(4.0);
+            let w = ui.available_width();
+            let resp = styled_singleline_input(
+                ui,
+                pal,
+                &mut state.config.ts_docker_authkey,
+                w,
+                32.0,
+                "Pega tu Tailscale Auth Key (reusable/ephemeral)",
+            );
+            if resp.changed() {
+                state.config.save();
+            }
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Hostname del nodo Docker (genera <hostname>.<tailnet>.ts.net)")
+                    .size(11.5)
+                    .color(pal.on_surface_muted),
+            );
+            ui.add_space(4.0);
+            let h_resp = styled_singleline_input(
+                ui,
+                pal,
+                &mut state.config.ts_docker_hostname,
+                w,
+                30.0,
+                "Ej: mcp-equipo-a",
+            );
+            if h_resp.changed() {
+                state.config.save();
+            }
+            ui.add_space(10.0);
+            render_token_instructions_card(
+                ui,
+                pal,
+                "Cómo usar Tailscale Multi-Nodo con Docker",
+                &[
+                    "1. En login.tailscale.com/admin/settings/keys genera una Auth Key (marca Reusable o Ephemeral).",
+                    "2. Pega la Auth Key arriba y elige un Hostname único (p. ej. mcp-equipo-a).",
+                    "3. Asegúrate de tener Docker Desktop abierto; el contenedor levanta su propio dominio .ts.net.",
+                    "4. Cada contenedor tiene su propio hostname .ts.net sin chocar con FxckMcp ni otros nodos.",
+                ],
+                Some((
+                    "login.tailscale.com/admin/settings/keys",
+                    "https://login.tailscale.com/admin/settings/keys",
+                )),
             );
         }
         TunnelProvider::Ngrok => {
@@ -478,9 +593,181 @@ pub(crate) fn render_provider_token_section(
                     "3. Pégalo en el campo de arriba (se guarda cifrado automáticamente).",
                     "4. Con el token configurado ya podrás iniciar y exponer el túnel con ngrok.",
                 ],
+                Some(("dashboard.ngrok.com", "https://dashboard.ngrok.com")),
             );
         }
         _ => {}
+    }
+}
+
+pub(crate) fn render_cf_worker_selector(
+    state: &mut AppState,
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+) {
+    if state.config.cf_workers.len() <= 1 {
+        return;
+    }
+    ui.add_space(10.0);
+    ui.label(
+        RichText::new("Worker activo (Cloudflare Workers)")
+            .size(11.5)
+            .color(pal.on_surface_muted),
+    );
+    ui.add_space(4.0);
+
+    let active_url = state.config.cf_worker_url.trim().to_string();
+    let active_entry = state
+        .config
+        .cf_workers
+        .iter()
+        .find(|w| w.url.trim().eq_ignore_ascii_case(&active_url));
+    let title_str = active_entry
+        .map(|w| w.name.as_str())
+        .unwrap_or("Worker personalizado");
+    let sub_str = if !active_url.is_empty() {
+        active_url.as_str()
+    } else {
+        "Selecciona un Worker guardado"
+    };
+
+    let w = ui.available_width();
+    let (card_r, card_resp) = ui.allocate_exact_size(Vec2::new(w, 44.0), Sense::click());
+    if card_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let card_bg = if card_resp.hovered() || state.cf_worker_picker_open {
+        pal.surface
+    } else {
+        pal.surface_elevated
+    };
+    let card_stroke = if state.cf_worker_picker_open || card_resp.hovered() {
+        pal.accent_border
+    } else {
+        pal.outline
+    };
+    ui.painter().rect(
+        card_r,
+        CornerRadius::same(8),
+        card_bg,
+        Stroke::new(1.0, card_stroke),
+        StrokeKind::Inside,
+    );
+    let max_t = (w - 42.0).max(80.0);
+    let t_trunc = truncate_text_to_width(ui.painter(), title_str, semibold(12.5), max_t);
+    let s_trunc = truncate_text_to_width(ui.painter(), sub_str, FontId::monospace(10.5), max_t);
+    paint_two_line_centered(
+        ui.painter(),
+        card_r.left() + 12.0,
+        card_r.center().y,
+        &t_trunc,
+        semibold(12.5),
+        pal.on_surface,
+        &s_trunc,
+        FontId::monospace(10.5),
+        pal.on_surface_muted,
+        3.0,
+    );
+    paint_glyph(
+        ui.painter(),
+        Pos2::new(card_r.right() - 16.0, card_r.center().y),
+        if state.cf_worker_picker_open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        },
+        15.0,
+        if card_resp.hovered() || state.cf_worker_picker_open {
+            pal.accent_on_soft
+        } else {
+            pal.on_surface_muted
+        },
+    );
+    if card_resp.clicked() {
+        state.cf_worker_picker_open = !state.cf_worker_picker_open;
+    }
+
+    if state.cf_worker_picker_open {
+        ui.add_space(4.0);
+        let workers = state.config.cf_workers.clone();
+        let mut chosen_url: Option<String> = None;
+        egui::Frame::new()
+            .fill(pal.surface)
+            .stroke(Stroke::new(1.0, pal.outline))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::same(6))
+            .show(ui, |ui| {
+                ui.set_width((w - 14.0).max(120.0));
+                for entry in &workers {
+                    let is_sel = entry.url.trim().eq_ignore_ascii_case(&active_url);
+                    let row_w = ui.available_width();
+                    let (row_r, row_resp) =
+                        ui.allocate_exact_size(Vec2::new(row_w, 38.0), Sense::click());
+                    if row_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let bg = if is_sel {
+                        pal.accent_soft
+                    } else if row_resp.hovered() {
+                        pal.surface_elevated
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    if bg != Color32::TRANSPARENT {
+                        ui.painter().rect_filled(row_r, CornerRadius::same(6), bg);
+                    }
+                    let row_max = (row_w - 36.0).max(80.0);
+                    let rt =
+                        truncate_text_to_width(ui.painter(), &entry.name, semibold(12.0), row_max);
+                    let rs = truncate_text_to_width(
+                        ui.painter(),
+                        &entry.url,
+                        FontId::monospace(10.0),
+                        row_max,
+                    );
+                    paint_two_line_centered(
+                        ui.painter(),
+                        row_r.left() + 10.0,
+                        row_r.center().y,
+                        &rt,
+                        semibold(12.0),
+                        if is_sel {
+                            pal.accent_on_soft
+                        } else {
+                            pal.on_surface
+                        },
+                        &rs,
+                        FontId::monospace(10.0),
+                        pal.on_surface_muted,
+                        2.0,
+                    );
+                    if is_sel {
+                        paint_glyph(
+                            ui.painter(),
+                            Pos2::new(row_r.right() - 14.0, row_r.center().y),
+                            Icon::Check,
+                            14.0,
+                            pal.accent_on_soft,
+                        );
+                    }
+                    if row_resp.clicked() {
+                        chosen_url = Some(entry.url.clone());
+                    }
+                }
+            });
+        if let Some(url) = chosen_url {
+            state.config.cf_worker_url = url.clone();
+            state.config.save();
+            state.cf_worker_picker_open = false;
+            if state
+                .running_tunnel
+                .as_ref()
+                .is_some_and(|t| t.provider == TunnelProvider::CloudflareWorker)
+            {
+                state.public_url = Some(url.clone());
+                state.mcp_runtime.set_public_url(Some(url));
+            }
+        }
     }
 }
 
@@ -489,6 +776,7 @@ fn render_token_instructions_card(
     pal: &ThemePalette,
     title: &str,
     steps: &[&str],
+    link: Option<(&str, &str)>,
 ) {
     egui::Frame::new()
         .fill(pal.surface)
@@ -504,11 +792,49 @@ fn render_token_instructions_card(
             );
             ui.add_space(6.0);
             for step in steps {
-                ui.label(
-                    RichText::new(*step)
-                        .size(11.0)
-                        .color(pal.on_surface_muted),
-                );
+                let split_match = link.and_then(|(needle, url)| {
+                    step.split_once(needle).map(|(b, a)| (b, needle, url, a))
+                });
+                if let Some((before, needle, url, after)) = split_match {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(3.5, 2.0);
+                        for word in before.split_whitespace() {
+                            ui.label(
+                                RichText::new(word)
+                                    .size(11.0)
+                                    .color(pal.on_surface_muted),
+                            );
+                        }
+                        let link_resp = ui
+                            .add(
+                                egui::Label::new(
+                                    RichText::new(needle)
+                                        .size(11.0)
+                                        .color(pal.accent)
+                                        .underline(),
+                                )
+                                .sense(Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(url);
+                        if link_resp.clicked() {
+                            let _ = open::that(url);
+                        }
+                        for word in after.split_whitespace() {
+                            ui.label(
+                                RichText::new(word)
+                                    .size(11.0)
+                                    .color(pal.on_surface_muted),
+                            );
+                        }
+                    });
+                } else {
+                    ui.label(
+                        RichText::new(*step)
+                            .size(11.0)
+                            .color(pal.on_surface_muted),
+                    );
+                }
                 ui.add_space(3.0);
             }
         });
@@ -556,6 +882,8 @@ fn render_right_panel(
     let needs_tok = provider_needs_token_setup(state, provider);
     if needs_tok {
         render_provider_token_section(state, ui, pal, provider);
+    } else if provider == TunnelProvider::CloudflareWorker {
+        render_cf_worker_selector(state, ui, pal);
     }
 
     if let Some(ref err) = state.status_error {

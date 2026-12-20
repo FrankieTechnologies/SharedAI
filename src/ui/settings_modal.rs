@@ -1,4 +1,5 @@
-use crate::config::{mask_token, AppConfig};
+use crate::config::{mask_token, AppConfig, CloudflareWorkerEntry};
+use crate::core::tunnel::TunnelProvider;
 use crate::platform::{apply_win32_dwm_to_title, hide_window_win32, read_windows_accent_hex};
 use crate::ui::icons::{paint_glyph, semibold, Icon};
 use crate::ui::state::{AppState, OptionsTab};
@@ -830,6 +831,201 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                 }
                 TokenRowAction::None => {}
             }
+        });
+
+    ui.add_space(14.0);
+    section_header(ui, pal, "CLOUDFLARE WORKERS");
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            let iw = (w - 26.0).max(160.0);
+            ui.set_width(iw);
+            ui.label(
+                RichText::new("Guarda tus URLs estáticas (*.workers.dev). Si agregas más de una, podrás elegirla desde un desplegable en el panel de Cloudflare Worker (Tailscale).")
+                    .size(11.5)
+                    .color(pal.on_surface_muted),
+            );
+            ui.add_space(8.0);
+
+            let active_url = state.config.cf_worker_url.trim().to_string();
+            let workers_snapshot = state.config.cf_workers.clone();
+            let mut select_url: Option<String> = None;
+            let mut remove_idx: Option<usize> = None;
+
+            if workers_snapshot.is_empty() {
+                ui.label(
+                    RichText::new("Aún no tienes Workers guardados.")
+                        .size(11.5)
+                        .color(pal.on_surface_muted),
+                );
+            } else {
+                for (idx, entry) in workers_snapshot.iter().enumerate() {
+                    let is_active = entry.url.trim().eq_ignore_ascii_case(&active_url);
+                    egui::Frame::new()
+                        .fill(pal.surface)
+                        .stroke(Stroke::new(
+                            1.0,
+                            if is_active {
+                                pal.accent_border
+                            } else {
+                                pal.outline
+                            },
+                        ))
+                        .corner_radius(CornerRadius::same(7))
+                        .inner_margin(Margin::symmetric(10, 7))
+                        .show(ui, |ui| {
+                            ui.set_width((iw - 22.0).max(120.0));
+                            ui.horizontal(|ui| {
+                                let (dot_r, _) =
+                                    ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                                ui.painter().circle_filled(
+                                    dot_r.center(),
+                                    3.5,
+                                    if is_active {
+                                        pal.led_green
+                                    } else {
+                                        pal.outline_variant
+                                    },
+                                );
+                                ui.add_space(4.0);
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(&entry.name)
+                                            .font(semibold(12.0))
+                                            .color(pal.on_surface),
+                                    );
+                                    ui.label(
+                                        RichText::new(&entry.url)
+                                            .font(FontId::monospace(10.5))
+                                            .color(pal.on_surface_muted),
+                                    );
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if small_danger_btn(ui, pal, "Quitar", 62.0, 26.0) {
+                                        remove_idx = Some(idx);
+                                    }
+                                    ui.add_space(4.0);
+                                    if is_active {
+                                        ui.label(
+                                            RichText::new("Activo")
+                                                .font(semibold(11.0))
+                                                .color(pal.led_green),
+                                        );
+                                    } else if small_secondary_btn(ui, pal, "Usar", 54.0, 26.0) {
+                                        select_url = Some(entry.url.clone());
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(5.0);
+                }
+            }
+
+            if let Some(url) = select_url {
+                state.config.cf_worker_url = url.clone();
+                state.config.save();
+                if state
+                    .running_tunnel
+                    .as_ref()
+                    .is_some_and(|t| t.provider == TunnelProvider::CloudflareWorker)
+                {
+                    state.public_url = Some(url.clone());
+                    state.mcp_runtime.set_public_url(Some(url));
+                }
+            }
+            if let Some(idx) = remove_idx {
+                if idx < state.config.cf_workers.len() {
+                    let removed = state.config.cf_workers.remove(idx);
+                    if state
+                        .config
+                        .cf_worker_url
+                        .trim()
+                        .eq_ignore_ascii_case(removed.url.trim())
+                    {
+                        state.config.cf_worker_url = state
+                            .config
+                            .cf_workers
+                            .first()
+                            .map(|w| w.url.clone())
+                            .unwrap_or_default();
+                    }
+                    state.config.save();
+                }
+            }
+
+            ui.add_space(8.0);
+            paint_divider(ui, pal);
+            ui.add_space(8.0);
+
+            ui.horizontal(|ui| {
+                let name_w = 130.0;
+                let btn_w = 78.0;
+                let url_w = (iw - name_w - btn_w - 16.0).max(120.0);
+                styled_singleline_input(
+                    ui,
+                    pal,
+                    &mut state.new_cf_worker_name_buf,
+                    name_w,
+                    30.0,
+                    "Nombre (Ej: Equipo A)",
+                );
+                ui.add_space(4.0);
+                styled_singleline_input(
+                    ui,
+                    pal,
+                    &mut state.new_cf_worker_url_buf,
+                    url_w,
+                    30.0,
+                    "https://mi-worker.subdominio.workers.dev",
+                );
+                ui.add_space(4.0);
+                if small_accent_btn(ui, pal, "Agregar", btn_w, 30.0) {
+                    let raw_url = state.new_cf_worker_url_buf.trim();
+                    if !raw_url.is_empty() {
+                        let norm_url = if raw_url.starts_with("http://")
+                            || raw_url.starts_with("https://")
+                        {
+                            raw_url.trim_end_matches('/').to_string()
+                        } else {
+                            format!("https://{}", raw_url.trim_end_matches('/'))
+                        };
+                        let raw_name = state.new_cf_worker_name_buf.trim();
+                        let name = if raw_name.is_empty() {
+                            norm_url
+                                .trim_start_matches("https://")
+                                .trim_start_matches("http://")
+                                .split('.')
+                                .next()
+                                .unwrap_or("Worker")
+                                .to_string()
+                        } else {
+                            raw_name.to_string()
+                        };
+                        if let Some(existing) = state
+                            .config
+                            .cf_workers
+                            .iter_mut()
+                            .find(|w| w.url.eq_ignore_ascii_case(&norm_url))
+                        {
+                            existing.name = name;
+                        } else {
+                            state.config.cf_workers.push(CloudflareWorkerEntry {
+                                name,
+                                url: norm_url.clone(),
+                            });
+                        }
+                        if state.config.cf_worker_url.trim().is_empty() {
+                            state.config.cf_worker_url = norm_url;
+                        }
+                        state.new_cf_worker_name_buf.clear();
+                        state.new_cf_worker_url_buf.clear();
+                        state.config.save();
+                    }
+                }
+            });
         });
 
     ui.add_space(14.0);
