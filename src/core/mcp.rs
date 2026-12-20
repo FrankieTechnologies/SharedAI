@@ -1369,28 +1369,38 @@ fn render_web_tree_preview(p: &McpProfile) -> String {
     let root_name = root
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| root.display().to_string());
 
-    const EYE_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><circle cx='12' cy='12' r='3'/></svg>";
-    const EYE_OFF_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><line x1='3' y1='3' x2='21' y2='21'/></svg>";
-    const DIR_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M3 6h6l2 2h10v11H3z'/></svg>";
-    const FILE_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M6 3h8l4 4v14H6z'/></svg>";
+    // Iconos exactos de Lucide (idénticos a la app de escritorio)
+    const CHEV_SVG: &str = "<svg width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m9 18 6-6-6-6'/></svg>";
+    const FOLDER_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/></svg>";
+    const FOLDER_OPEN_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'/></svg>";
+    const FILE_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/></svg>";
+    const EYE_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/><circle cx='12' cy='12' r='3'/></svg>";
+    const EYE_OFF_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49'/><path d='M14.084 14.158a3 3 0 0 1-4.242-4.242'/><path d='M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143'/><path d='m2 2 20 20'/></svg>";
 
     struct TreeWalkCtx<'a> {
         root: &'a Path,
         p: &'a McpProfile,
-        rows: String,
         count: usize,
         max_rows: usize,
     }
 
     impl<'a> TreeWalkCtx<'a> {
-        fn walk(&mut self, dir: &Path, depth: usize) {
-            if depth > 2 || self.count >= self.max_rows {
+        fn walk(&mut self, dir: &Path, depth: usize, out: &mut String) {
+            if depth > 4 || (depth > 0 && self.count >= self.max_rows) {
                 return;
             }
             let Ok(rd) = fs::read_dir(dir) else { return };
-            let mut items: Vec<_> = rd.filter_map(|e| e.ok()).collect();
+            // Mismas exclusiones que la app de escritorio (collect_mcp_tree_rows)
+            let mut items: Vec<_> = rd
+                .filter_map(|e| e.ok())
+                .filter(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    n != ".git" && n != "node_modules" && n != "target"
+                })
+                .collect();
             items.sort_by(|a, b| {
                 let ad = a.file_type().map(|t| t.is_dir()).unwrap_or(false);
                 let bd = b.file_type().map(|t| t.is_dir()).unwrap_or(false);
@@ -1400,15 +1410,13 @@ fn render_web_tree_preview(p: &McpProfile) -> String {
                         .cmp(&b.file_name().to_ascii_lowercase())
                 })
             });
-            for entry in items {
-                if self.count >= self.max_rows {
+            let cap = if depth == 0 { items.len() } else { 80 };
+            for entry in items.into_iter().take(cap) {
+                if depth > 0 && self.count >= self.max_rows {
                     break;
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
                 let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                if is_dir && matches!(name.as_str(), ".git" | "node_modules" | "target" | ".next" | "dist") {
-                    continue;
-                }
                 let path = entry.path();
                 let Ok(rel) = path.strip_prefix(self.root) else {
                     continue;
@@ -1416,7 +1424,7 @@ fn render_web_tree_preview(p: &McpProfile) -> String {
                 let rel_posix = rel.to_string_lossy().replace('\\', "/");
                 let hidden = self.p.is_path_hidden(&rel_posix);
                 self.count += 1;
-                let pad = depth * 18;
+
                 let label = if is_dir {
                     format!("{name}/")
                 } else {
@@ -1424,24 +1432,49 @@ fn render_web_tree_preview(p: &McpProfile) -> String {
                 };
                 let row_cls = if hidden { "trow hidden" } else { "trow" };
                 let btn_cls = if hidden { "eye-btn off" } else { "eye-btn on" };
-                let icon = if is_dir { DIR_SVG } else { FILE_SVG };
                 let eye = if hidden { EYE_OFF_SVG } else { EYE_SVG };
-                let tip = if hidden { "Oculto para MCP (clic para mostrar)" } else { "Visible para MCP (clic para ocultar)" };
-                self.rows.push_str(&format!(
-                    "<div class='{row_cls}' style='padding-left:{}px'>\
-                       <span class='tlabel'><span class='tic'>{icon}</span><span>{}</span></span>\
-                       <form method='POST' action='/mcp-panel/{}/toggle-hidden' style='margin:0;'>\
-                         <input type='hidden' name='path' value='{}'/>\
-                         <button type='submit' class='{btn_cls}' title='{tip}'>{eye}</button>\
-                       </form>\
-                     </div>",
-                    8 + pad,
-                    html_esc(&label),
-                    html_esc(&self.p.id),
-                    html_esc(&rel_posix)
-                ));
-                if is_dir && !hidden {
-                    self.walk(&path, depth + 1);
+                let tip = if hidden {
+                    "Oculto para el MCP (clic para mostrar)"
+                } else {
+                    "Visible para el MCP (clic para ocultar)"
+                };
+                let rel_esc = html_esc(&rel_posix);
+                let pid_esc = html_esc(&self.p.id);
+                let lbl_esc = html_esc(&label);
+
+                if is_dir {
+                    out.push_str(&format!(
+                        "<div class='tdir' data-rel='{rel_esc}'>\
+                           <div class='{row_cls}'>\
+                             <div class='tleft ttoggle' data-rel='{rel_esc}'>\
+                               <span class='tchev'>{CHEV_SVG}</span>\
+                               <span class='tic dir ic-closed'>{FOLDER_SVG}</span>\
+                               <span class='tic dir ic-open'>{FOLDER_OPEN_SVG}</span>\
+                               <span class='tname'>{lbl_esc}</span>\
+                             </div>\
+                             <form method='POST' action='/mcp-panel/{pid_esc}/toggle-hidden' style='margin:0;'>\
+                               <input type='hidden' name='path' value='{rel_esc}'/>\
+                               <button type='submit' class='{btn_cls}' title='{tip}'>{eye}</button>\
+                             </form>\
+                           </div>\
+                           <div class='tchildren'>"
+                    ));
+                    self.walk(&path, depth + 1, out);
+                    out.push_str("</div></div>");
+                } else {
+                    out.push_str(&format!(
+                        "<div class='{row_cls}'>\
+                           <div class='tleft'>\
+                             <span class='tchev-sp'></span>\
+                             <span class='tic file'>{FILE_SVG}</span>\
+                             <span class='tname'>{lbl_esc}</span>\
+                           </div>\
+                           <form method='POST' action='/mcp-panel/{pid_esc}/toggle-hidden' style='margin:0;'>\
+                             <input type='hidden' name='path' value='{rel_esc}'/>\
+                             <button type='submit' class='{btn_cls}' title='{tip}'>{eye}</button>\
+                           </form>\
+                         </div>"
+                    ));
                 }
             }
         }
@@ -1450,21 +1483,28 @@ fn render_web_tree_preview(p: &McpProfile) -> String {
     let mut ctx = TreeWalkCtx {
         root,
         p,
-        rows: String::new(),
         count: 0,
-        max_rows: 120,
+        max_rows: 600,
     };
-    ctx.walk(root, 0);
-    if ctx.rows.is_empty() {
-        ctx.rows.push_str("<div class='meta' style='padding:8px;'>La carpeta está vacía.</div>");
+    let mut rows = String::new();
+    ctx.walk(root, 0, &mut rows);
+    if rows.is_empty() {
+        rows.push_str("<div class='meta' style='padding:8px;'>Carpeta vacía o sin acceso.</div>");
     }
+    let hidden_badge = if !p.hidden_paths.is_empty() {
+        format!("<span class='tree-hidden-cnt'>{} oculto(s)</span>", p.hidden_paths.len())
+    } else {
+        String::new()
+    };
     format!(
         "<div class='tree-box'>\
-           <div class='tree-root'><span class='tic'>{DIR_SVG}</span><strong>{}/</strong></div>\
-           {}\
+           <div class='tree-root'>\
+             <span class='tree-root-l'><span class='tic dir'>{FOLDER_OPEN_SVG}</span><strong>{}/</strong></span>\
+             {hidden_badge}\
+           </div>\
+           <div class='tree-list'>{rows}</div>\
          </div>",
-        html_esc(&root_name),
-        ctx.rows
+        html_esc(&root_name)
     )
 }
 
@@ -1809,14 +1849,31 @@ fn render_mcp_dashboard(
          .sw .knob{{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#e5e7eb;transition:transform .15s;}}\
          .sw.on{{background:#3b82f6;border-color:#3b82f6;}} .sw.on .knob{{transform:translateX(16px);background:#fff;}}\
          .folder-row{{display:flex;gap:8px;margin:10px 0 12px 0;}}\
-         .tree-box{{background:#121212;border:1px solid #2e2e2e;border-radius:8px;max-height:280px;overflow-y:auto;padding:6px 4px;font-family:ui-monospace,Consolas,monospace;font-size:12px;}}\
-         .tree-root{{display:flex;align-items:center;gap:6px;padding:5px 8px;color:#f3f0ef;border-bottom:1px solid #232323;margin-bottom:3px;}}\
-         .trow{{display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-radius:6px;color:#e7e5e4;}}\
-         .trow:hover{{background:#1d1d1d;}} .trow.hidden .tlabel span:last-child{{color:#78716c;text-decoration:line-through;}}\
-         .tlabel{{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}\
-         .tic{{display:inline-flex;color:#60a5fa;flex-shrink:0;}}\
-         .eye-btn{{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:none;background:transparent;cursor:pointer;padding:0;}}\
-         .eye-btn:hover{{background:#2a2a2a;}} .eye-btn.on{{color:#22c55e;}} .eye-btn.off{{color:#f87171;}}\
+         .tree-box{{background:#121212;border:1px solid #2a2a2a;border-radius:8px;max-height:310px;overflow-y:auto;padding:8px 10px;font-family:ui-monospace,Consolas,monospace;font-size:12px;}}\
+         .tree-root{{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 2px 7px 2px;color:#f3f0ef;}}\
+         .tree-root-l{{display:flex;align-items:center;gap:6px;min-width:0;}}\
+         .tree-hidden-cnt{{font-family:system-ui,sans-serif;font-size:11px;color:#a8a29e;}}\
+         .tree-list{{display:flex;flex-direction:column;gap:1px;}}\
+         .trow{{display:flex;align-items:center;justify-content:space-between;height:24px;padding:0 4px;border-radius:5px;color:#e7e5e4;}}\
+         .trow:hover{{background:#1b1b1b;}}\
+         .trow.hidden .tname{{color:#78716c;text-decoration:line-through;}}\
+         .trow.hidden .tic{{opacity:.45;}}\
+         .tleft{{display:flex;align-items:center;gap:5px;min-width:0;flex:1;overflow:hidden;}}\
+         .ttoggle{{cursor:pointer;user-select:none;}}\
+         .tname{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}\
+         .tchev{{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;color:#a1a1aa;flex-shrink:0;transition:transform .12s ease;}}\
+         .tchev-sp{{display:inline-block;width:14px;flex-shrink:0;}}\
+         .tdir.open>.trow .tchev{{transform:rotate(90deg);}}\
+         .tdir .ic-open{{display:none;}}\
+         .tdir.open>.trow .ic-closed{{display:none;}}\
+         .tdir.open>.trow .ic-open{{display:inline-flex;}}\
+         .tchildren{{display:none;margin-left:10px;padding-left:10px;border-left:1px solid #2a2a2a;}}\
+         .tdir.open>.tchildren{{display:flex;flex-direction:column;gap:1px;}}\
+         .tic{{display:inline-flex;align-items:center;flex-shrink:0;}}\
+         .tic.dir{{color:#818cf8;}}\
+         .tic.file{{color:#a1a1aa;}}\
+         .eye-btn{{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:5px;border:none;background:transparent;cursor:pointer;padding:0;flex-shrink:0;}}\
+         .eye-btn:hover{{background:#262626;}} .eye-btn.on{{color:#22c55e;}} .eye-btn.off{{color:#f87171;}}\
          .badge{{font-size:10.5px;padding:2px 7px;border-radius:999px;font-weight:700;}}\
          .b-ok{{background:#052e16;color:#4ade80;}} .b-warn{{background:#451a03;color:#fbbf24;}} .b-err{{background:#450a0a;color:#fca5a5;}}\
          .toolbar{{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}}\
@@ -1895,7 +1952,10 @@ fn render_mcp_dashboard(
          <script>\
          (function(){{\
            let tokShown=false, filt='all', searchVal='', lastSig=null, syncing=false;\
+           const expandedDirs=new Set();\
            function bindAll(){{\
+             document.querySelectorAll('.tdir').forEach(d=>{{ if(expandedDirs.has(d.dataset.rel))d.classList.add('open'); }});\
+             document.querySelectorAll('.ttoggle').forEach(t=>t.addEventListener('click',()=>{{ const d=t.closest('.tdir'); if(!d)return; const rel=d.dataset.rel||''; if(d.classList.toggle('open'))expandedDirs.add(rel); else expandedDirs.delete(rel); }}));\
              const cp=document.getElementById('cp-ep'), ep=document.getElementById('ep');\
              if(cp&&ep){{ cp.addEventListener('click',()=>{{ navigator.clipboard.writeText(ep.textContent); cp.classList.add('copied'); setTimeout(()=>cp.classList.remove('copied'),1200); }}); }}\
              const tokEl=document.getElementById('tok-val'), tokEye=document.getElementById('tok-eye'), cpTok=document.getElementById('cp-tok');\

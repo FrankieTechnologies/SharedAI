@@ -1750,7 +1750,7 @@ fn render_browse(
         "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='dir-view'>\
          <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span><span class='badge'>{mode_badge}</span>{logout_html}</div>\
          <h2>{}</h2></div>\
-         <div class='header-actions'>{dir_actions_desktop}<a class='btn-sec' href='{bundle_url}' target='_blank'>Ver bundle.txt (para IA)</a></div></div>\
+         <div class='header-actions'>{dir_actions_desktop}<a class='btn-sec' href='{bundle_url}' target='_blank'>Ver bundle.txt</a></div></div>\
          <ul class='list'>{items_html}</ul>{dir_dl_mobile}{dir_select_footer}</body></html>",
         html_escape(&root_name),
         html_escape(&root_name),
