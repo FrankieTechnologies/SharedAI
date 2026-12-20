@@ -12,6 +12,7 @@ static SVG_LOCALTUNNEL: &[u8] = include_bytes!("../../assets/providers/localtunn
 static SVG_BOOK_PLUG: &[u8] = include_bytes!("../../assets/icons/book_plug.svg");
 static SVG_BOOK_BOOKMARK: &[u8] = include_bytes!("../../assets/icons/book_bookmark.svg");
 static SVG_KEY_ROUND_PLUS: &[u8] = include_bytes!("../../assets/icons/key_round_plus.svg");
+static SVG_FOLDER_NETWORK: &[u8] = include_bytes!("../../assets/icons/folder_network.svg");
 static SVG_FOLDER_NETWORK_OFF: &[u8] = include_bytes!("../../assets/icons/folder_network_off.svg");
 static SVG_PLUG_OFF: &[u8] = include_bytes!("../../assets/icons/plug_off.svg");
 
@@ -20,6 +21,7 @@ pub enum CustomIcon {
     BookPlug,
     BookBookmark,
     KeyRoundPlus,
+    FolderNetwork,
     FolderNetworkOff,
     PlugOff,
 }
@@ -35,6 +37,7 @@ pub fn paint_custom_icon(
         CustomIcon::BookPlug => ("bytes://custom_book_plug.svg", SVG_BOOK_PLUG),
         CustomIcon::BookBookmark => ("bytes://custom_book_bookmark.svg", SVG_BOOK_BOOKMARK),
         CustomIcon::KeyRoundPlus => ("bytes://custom_key_round_plus.svg", SVG_KEY_ROUND_PLUS),
+        CustomIcon::FolderNetwork => ("bytes://custom_folder_network.svg", SVG_FOLDER_NETWORK),
         CustomIcon::FolderNetworkOff => (
             "bytes://custom_folder_network_off.svg",
             SVG_FOLDER_NETWORK_OFF,

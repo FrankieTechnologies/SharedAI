@@ -18,41 +18,198 @@ fn html_escape(s: &str) -> String {
 
 const LUCIDE_DOWNLOAD_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 15V3'/><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><path d='m7 10 5 5 5-5'/></svg>";
 const LUCIDE_CHECK_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect width='18' height='18' x='3' y='3' rx='2'/><path d='m9 12 2 2 4-4'/></svg>";
+const LUCIDE_HOME_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8'/><path d='M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/></svg>";
+const LUCIDE_FOLDER_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/></svg>";
+const LUCIDE_CHEVRON_RIGHT_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m9 18 6-6-6-6'/></svg>";
+const LUCIDE_CORNER_LEFT_UP_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='14 9 9 4 4 9'/><path d='M20 20h-7a4 4 0 0 1-4-4V4'/></svg>";
+const LUCIDE_LIST_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><line x1='8' x2='21' y1='6' y2='6'/><line x1='8' x2='21' y1='12' y2='12'/><line x1='8' x2='21' y1='18' y2='18'/><line x1='3' x2='3.01' y1='6' y2='6'/><line x1='3' x2='3.01' y1='12' y2='12'/><line x1='3' x2='3.01' y1='18' y2='18'/></svg>";
+const LUCIDE_GRID_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect width='7' height='7' x='3' y='3' rx='1'/><rect width='7' height='7' x='14' y='3' rx='1'/><rect width='7' height='7' x='14' y='14' rx='1'/><rect width='7' height='7' x='3' y='14' rx='1'/></svg>";
+const LUCIDE_FILE_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/></svg>";
+const LUCIDE_FILE_TEXT_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='M10 9H8'/><path d='M16 13H8'/><path d='M16 17H8'/></svg>";
+const LUCIDE_FILE_CODE_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M10 12.5 8 15l2 2.5'/><path d='m14 12.5 2 2.5-2 2.5'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/></svg>";
+const LUCIDE_FILE_IMAGE_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><circle cx='10' cy='12' r='2'/><path d='m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22'/></svg>";
+const LUCIDE_FILE_VIDEO_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='m10 11 5 3-5 3v-6Z'/></svg>";
+const LUCIDE_FILE_AUDIO_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><circle cx='11' cy='16' r='2'/><path d='M13 16V10l4-1'/></svg>";
+const LUCIDE_FILE_ARCHIVE_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='M10 12h.01'/><path d='M10 16h.01'/><path d='M10 8h.01'/></svg>";
+
+fn web_file_icon(ext: &str) -> (&'static str, &'static str) {
+    if IMAGE_EXTS.contains(&ext) {
+        (LUCIDE_FILE_IMAGE_SVG, "ic-img")
+    } else if VIDEO_EXTS.contains(&ext) {
+        (LUCIDE_FILE_VIDEO_SVG, "ic-vid")
+    } else if AUDIO_EXTS.contains(&ext) {
+        (LUCIDE_FILE_AUDIO_SVG, "ic-aud")
+    } else if matches!(
+        ext,
+        "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "java" | "c" | "cpp" | "h" | "cs"
+            | "html" | "css" | "scss" | "json" | "toml" | "yaml" | "yml" | "xml" | "sql" | "sh"
+            | "bat" | "ps1"
+    ) {
+        (LUCIDE_FILE_CODE_SVG, "ic-code")
+    } else if matches!(ext, "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz") {
+        (LUCIDE_FILE_ARCHIVE_SVG, "ic-zip")
+    } else if matches!(ext, "md" | "txt" | "pdf" | "doc" | "docx" | "csv" | "xls" | "xlsx") {
+        (LUCIDE_FILE_TEXT_SVG, "ic-doc")
+    } else {
+        (LUCIDE_FILE_SVG, "ic-file")
+    }
+}
+
+fn render_path_navbar(
+    base_prefix: &str,
+    rel_posix: &str,
+    key_q_only: &str,
+    is_file: bool,
+) -> String {
+    let root_href = format!("{base_prefix}/{key_q_only}");
+    let mut crumbs = String::new();
+    if rel_posix.is_empty() {
+        crumbs.push_str(&format!(
+            "<span class='crumb current'>{LUCIDE_HOME_SVG}<span>Inicio</span></span>"
+        ));
+    } else {
+        crumbs.push_str(&format!(
+            "<a class='crumb' href='{root_href}'>{LUCIDE_HOME_SVG}<span>Inicio</span></a>"
+        ));
+        let parts: Vec<&str> = rel_posix.split('/').filter(|s| !s.is_empty()).collect();
+        let mut acc = String::new();
+        for (idx, part) in parts.iter().enumerate() {
+            if !acc.is_empty() {
+                acc.push('/');
+            }
+            acc.push_str(part);
+            let is_last = idx + 1 == parts.len();
+            crumbs.push_str(&format!("<span class='crumb-sep'>{LUCIDE_CHEVRON_RIGHT_SVG}</span>"));
+            if is_last {
+                let last_ic = if is_file {
+                    let ext = part.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                    web_file_icon(&ext).0
+                } else {
+                    LUCIDE_FOLDER_SVG
+                };
+                crumbs.push_str(&format!(
+                    "<span class='crumb current'>{last_ic}<span>{}</span></span>",
+                    html_escape(part)
+                ));
+            } else {
+                let href = format!(
+                    "{base_prefix}/browse/{}{key_q_only}",
+                    encode_path_segments(&acc)
+                );
+                crumbs.push_str(&format!(
+                    "<a class='crumb' href='{href}'>{LUCIDE_FOLDER_SVG}<span>{}</span></a>",
+                    html_escape(part)
+                ));
+            }
+        }
+    }
+
+    let up_html = if rel_posix.is_empty() {
+        String::new()
+    } else {
+        let parent_rel = rel_posix.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+        let up_href = if parent_rel.is_empty() {
+            root_href
+        } else {
+            format!(
+                "{base_prefix}/browse/{}{key_q_only}",
+                encode_path_segments(parent_rel)
+            )
+        };
+        format!(
+            "<a class='up-btn' href='{up_href}'>{LUCIDE_CORNER_LEFT_UP_SVG}<span>Subir nivel</span></a>"
+        )
+    };
+
+    format!(
+        "<nav class='path-bar' aria-label='Ruta actual'><div class='path-crumbs'>{crumbs}</div>{up_html}</nav>"
+    )
+}
 
 const STYLE: &str = r#"
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
-  body { font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #f3f0ef; max-width: 1000px; margin: 0 auto; padding: 24px; overflow-x: clip; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #f3f0ef; max-width: 1060px; margin: 0 auto; padding: 24px; overflow-x: clip; }
   a { color: #60a5fa; text-decoration: none; }
   a:hover { text-decoration: underline; }
-  .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid #313030; padding-bottom: 16px; margin-bottom: 20px; }
+  .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; margin-bottom: 14px; }
   .header > div { min-width: 0; max-width: 100%; }
-  .header h2 { margin: 6px 0 0 0; font-size: clamp(18px, 4.5vw, 24px); line-height: 1.25; overflow-wrap: anywhere; word-break: break-word; }
   .header-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .btn { background: #3b82f6; color: #fff; padding: 10px 14px; border-radius: 8px; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: none; cursor: pointer; text-align: center; }
+  .path-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #141720; border: 1px solid #262c3a; border-radius: 10px; padding: 10px 16px; margin-bottom: 18px; }
+  .path-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .crumb { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #9ca3af; padding: 3px 6px; border-radius: 6px; transition: background 0.12s, color 0.12s; }
+  a.crumb:hover { background: rgba(255,255,255,0.06); color: #f3f4f6; text-decoration: none; }
+  .crumb.current { color: #ffffff; font-weight: 600; }
+  .crumb svg { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.85; }
+  .crumb-sep { display: inline-flex; align-items: center; color: #6b7280; }
+  .crumb-sep svg { width: 14px; height: 14px; }
+  .up-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: #60a5fa; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+  .up-btn:hover { background: rgba(96,165,250,0.12); text-decoration: none; }
+  .up-btn svg { width: 14px; height: 14px; }
+  .view-switch { display: inline-flex; align-items: center; background: #1c1c1e; border: 1px solid #313030; border-radius: 8px; padding: 2px; gap: 2px; }
+  .view-btn { background: transparent; color: #adabaa; border: none; border-radius: 6px; padding: 7px 9px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .view-btn:hover { color: #f3f0ef; background: #262626; }
+  .view-btn.active { background: #3b82f6; color: #fff; }
+  .view-btn svg { width: 16px; height: 16px; }
+  .btn { background: #3b82f6; color: #fff; padding: 9px 14px; border-radius: 8px; font-weight: 600; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: none; cursor: pointer; text-align: center; }
   .btn:hover { background: #2563eb; text-decoration: none; }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn svg, .btn-sec svg { width: 16px; height: 16px; flex-shrink: 0; }
-  .btn-sec { background: #262626; color: #f3f0ef; padding: 10px 14px; border-radius: 8px; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #313030; cursor: pointer; text-align: center; }
+  .btn-sec { background: #262626; color: #f3f0ef; padding: 9px 14px; border-radius: 8px; font-weight: 600; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #313030; cursor: pointer; text-align: center; }
   .btn-sec:hover { background: #313030; text-decoration: none; }
   .dl-mobile { display: none; margin-top: 16px; }
   .dl-mobile .btn { width: 100%; padding: 12px 14px; font-size: 15px; }
   .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #262626; border: 1px solid #313030; color: #adabaa; white-space: nowrap; }
-  .list { list-style: none; padding: 0; margin: 0; border: 1px solid #313030; border-radius: 10px; overflow: hidden; background: #1e1e1e; }
+  .entries-wrap { border: 1px solid #313030; border-radius: 10px; overflow: hidden; background: #1e1e1e; }
+  .group-label { display: none; font-size: 12px; font-weight: 600; color: #9ca3af; letter-spacing: 0.04em; text-transform: uppercase; margin: 16px 0 8px 2px; }
+  .group-label:first-child { margin-top: 0; }
+  .list { list-style: none; padding: 0; margin: 0; }
   .list li { padding: 11px 14px; border-bottom: 1px solid #262626; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-  .list li:last-child { border-bottom: none; }
+  .entries-wrap > .list:last-of-type li:last-child { border-bottom: none; }
   .list li:hover { background: #262626; }
-  .list li a { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
+  .entry-head { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+  .entry-link { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; color: #e5e7eb; }
+  .entry-link:hover { color: #60a5fa; text-decoration: none; }
+  .entry-name { overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
+  .entry-ic { width: 17px; height: 17px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+  .entry-ic svg { width: 17px; height: 17px; }
+  .ic-dir { color: #eab308; }
+  .ic-img { color: #38bdf8; }
+  .ic-vid { color: #c084fc; }
+  .ic-aud { color: #f472b6; }
+  .ic-code { color: #60a5fa; }
+  .ic-doc { color: #4ade80; }
+  .ic-zip { color: #fb923c; }
+  .ic-file { color: #9ca3af; }
+  .card-preview { display: none; }
   .list li .meta { flex-shrink: 0; white-space: nowrap; }
   .list li.selectable { -webkit-touch-callout: none; }
   .sel-cb { display: none; width: 18px; height: 18px; accent-color: #3b82f6; cursor: pointer; flex-shrink: 0; margin: 0; }
   body.select-mode .list li.selectable { cursor: pointer; user-select: none; -webkit-user-select: none; }
   body.select-mode .sel-cb { display: inline-block; }
-  body.select-mode .list li.selected { background: rgba(59, 130, 246, 0.16); }
+  body.select-mode .list li.selected { background: rgba(59, 130, 246, 0.16); border-color: #3b82f6; }
   body.select-mode .list li.selected:hover { background: rgba(59, 130, 246, 0.24); }
+  /* Grid view (Google Drive style) */
+  body.grid-view .entries-wrap { border: none; background: transparent; overflow: visible; border-radius: 0; }
+  body.grid-view .group-label { display: block; }
+  body.grid-view .list.list-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 10px; }
+  body.grid-view .list.list-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+  body.grid-view .list li { border: 1px solid #2b2c32; border-radius: 12px; background: #1c1d22; transition: border-color 0.12s, background 0.12s; }
+  body.grid-view .list li:hover { background: #23252c; border-color: #3f4250; }
+  body.grid-view .list.list-folders li { padding: 12px 14px; }
+  body.grid-view .list.list-folders li .meta { display: none; }
+  body.grid-view .list.list-files li { flex-direction: column; align-items: stretch; padding: 10px; gap: 10px; }
+  body.grid-view .list.list-files li .entry-head { width: 100%; }
+  body.grid-view .list.list-files li .entry-name,
+  body.grid-view .list.list-folders li .entry-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal; font-size: 13.5px; font-weight: 500; }
+  body.grid-view .list.list-files li .meta { display: none; }
+  body.grid-view .list.list-files li .card-preview { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 124px; border-radius: 8px; background: #131419; border: 1px solid #25262e; overflow: hidden; text-decoration: none; color: #9ca3af; }
+  body.grid-view .list.list-files li .card-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  body.grid-view .list.list-files li .card-preview .pv-ic svg { width: 32px; height: 32px; opacity: 0.9; }
+  body.grid-view .list.list-files li .card-preview .pv-meta { font-size: 11px; color: #8c8f99; font-weight: 500; }
   .sel-bar { display: none; position: sticky; bottom: 0; margin-top: 16px; padding: 12px 14px; background: #181818; border: 1px solid #313030; border-radius: 10px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; z-index: 20; box-shadow: 0 -4px 18px rgba(0,0,0,0.45); }
   body.select-mode .sel-bar { display: flex; }
   .sel-bar-info { font-size: 14px; font-weight: 600; color: #f3f0ef; }
@@ -70,9 +227,9 @@ const STYLE: &str = r#"
   @media (max-width: 640px) {
     body { padding: 14px; }
     body.file-view, body.dir-view { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; padding-bottom: 0; }
-    .header { flex-direction: column; align-items: stretch; gap: 12px; padding-bottom: 14px; margin-bottom: 16px; flex-shrink: 0; }
+    .header { flex-direction: column; align-items: stretch; gap: 12px; padding-bottom: 10px; margin-bottom: 12px; flex-shrink: 0; }
     .header-actions { width: 100%; }
-    .header .btn, .header .btn-sec { width: 100%; padding: 11px 14px; font-size: 15px; }
+    .header .btn, .header .btn-sec { flex: 1; padding: 10px 12px; font-size: 14px; }
     .dl-desktop, .sel-toggle-desktop { display: none; }
     .dl-mobile { display: block; position: sticky; bottom: 0; margin-top: auto; margin-left: -14px; margin-right: -14px; padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px)); background: #121212; border-top: 1px solid #262626; z-index: 10; }
     body.select-mode .dl-mobile { display: none; }
@@ -81,9 +238,10 @@ const STYLE: &str = r#"
     .sel-bar-actions { width: 100%; }
     .sel-bar-actions .btn { flex: 1; padding: 12px 14px; font-size: 15px; }
     .sel-bar-actions .btn-sec { padding: 11px 12px; font-size: 14px; }
-    .list { margin-bottom: 14px; }
+    .entries-wrap { margin-bottom: 14px; }
     .list li { padding: 13px 14px; font-size: 15px; }
     .list li .meta { font-size: 12px; }
+    body.grid-view .list.list-folders, body.grid-view .list.list-files { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     pre { padding: 12px; font-size: 12.5px; line-height: 1.55; flex: 1; margin-bottom: 14px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: hidden; overflow-y: auto; }
     .preview-box { padding: 10px; margin-bottom: 14px; }
     .preview-box iframe { height: 70vh; }
@@ -328,11 +486,6 @@ pub(super) fn render_browse(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "Carpeta".to_string());
     let base_prefix = share.base_prefix();
-    let rel_display = if rel_posix.is_empty() {
-        "/".to_string()
-    } else {
-        format!("/{rel_posix}")
-    };
 
     let key_suffix_q = match (&used_query_user, &used_query_key) {
         (Some(u), Some(k)) => format!(
@@ -377,18 +530,6 @@ pub(super) fn render_browse(
 
     if target.is_file() {
         let allow_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
-        let parent_rel = target
-            .parent()
-            .map(|p| to_posix_rel(&root_canon, p))
-            .unwrap_or_default();
-        let back_url = if parent_rel.is_empty() {
-            format!("{base_prefix}/{key_q_only}")
-        } else {
-            format!(
-                "{base_prefix}/browse/{}{key_q_only}",
-                encode_path_segments(&parent_rel)
-            )
-        };
         let encoded_rel = encode_path_segments(&rel_posix);
         let view_url = format!("{base_prefix}/view/{encoded_rel}{key_q_only}");
         let raw_url = format!("{base_prefix}/raw/{encoded_rel}{key_q_only}");
@@ -466,13 +607,13 @@ pub(super) fn render_browse(
             )
         };
 
+        let path_nav = render_path_navbar(&base_prefix, &rel_posix, &key_q_only, true);
         return Html(format!(
             "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='file-view'>\
-             <div class='header'><div><div class='meta header-meta'><a href='{back_url}'>← Volver</a>{logout_html}</div>\
-             <h2>{}</h2></div>{dl_header_html}</div>\
-             {content_html}{dl_mobile_html}</body></html>",
+             <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span>{logout_html}</div></div>{dl_header_html}</div>\
+             {path_nav}{content_html}{dl_mobile_html}</body></html>",
             html_escape(&fname),
-            html_escape(&rel_display)
+            html_escape(&root_name)
         ))
         .into_response();
     }
@@ -510,24 +651,8 @@ pub(super) fn render_browse(
     let allow_dir_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
     let mut downloadable_count = 0usize;
 
-    let mut items_html = String::new();
-    if target != root_canon {
-        let parent_rel = target
-            .parent()
-            .map(|p| to_posix_rel(&root_canon, p))
-            .unwrap_or_default();
-        let up_url = if parent_rel.is_empty() {
-            format!("{base_prefix}/{key_q_only}")
-        } else {
-            format!(
-                "{base_prefix}/browse/{}{key_q_only}",
-                encode_path_segments(&parent_rel)
-            )
-        };
-        items_html.push_str(&format!(
-            "<li><a href='{up_url}'>.. (subir un nivel)</a><span class='meta'>Carpeta</span></li>"
-        ));
-    }
+    let mut folders_html = String::new();
+    let mut files_html = String::new();
 
     for entry in entries {
         let entry_rel_posix = to_posix_rel(&root_canon, &entry);
@@ -536,6 +661,7 @@ pub(super) fn render_browse(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
+        let name_esc = html_escape(&name);
         let can_dl = allow_dir_dl && share.is_download_allowed_for(&entry_rel_posix, profile.as_deref());
         let (li_attrs, cb_html) = if can_dl {
             downloadable_count += 1;
@@ -546,27 +672,57 @@ pub(super) fn render_browse(
         } else {
             (String::new(), String::new())
         };
+        let href = format!("{base_prefix}/browse/{erel}{key_q_only}");
         if entry.is_dir() {
-            items_html.push_str(&format!(
-                "<li{li_attrs}>{cb_html}<a href='{base_prefix}/browse/{erel}{key_q_only}'>📁 {}/</a><span class='meta'>Carpeta</span></li>",
-                html_escape(&name)
+            folders_html.push_str(&format!(
+                "<li{li_attrs}><div class='entry-head'>{cb_html}<a class='entry-link' href='{href}' title='{name_esc}'><span class='entry-ic ic-dir'>{LUCIDE_FOLDER_SVG}</span><span class='entry-name'>{name_esc}/</span></a></div><span class='meta'>Carpeta</span></li>"
             ));
         } else {
             let size_kb = fs::metadata(&entry)
                 .map(|m| (m.len() / 1024).max(1))
                 .unwrap_or(1);
-            items_html.push_str(&format!(
-                "<li{li_attrs}>{cb_html}<a href='{base_prefix}/browse/{erel}{key_q_only}'>📄 {}</a><span class='meta'>{size_kb} KB</span></li>",
-                html_escape(&name)
+            let ext = entry
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let (ic_svg, ic_cls) = web_file_icon(&ext);
+            let preview_inner = if IMAGE_EXTS.contains(&ext.as_str()) {
+                let thumb_url = format!("{base_prefix}/view/{erel}{key_q_only}");
+                format!("<img src='{thumb_url}' loading='lazy' alt='{name_esc}' />")
+            } else {
+                let ext_label = if ext.is_empty() {
+                    format!("{size_kb} KB")
+                } else {
+                    format!("{} · {size_kb} KB", html_escape(&ext.to_ascii_uppercase()))
+                };
+                format!(
+                    "<span class='pv-ic {ic_cls}'>{ic_svg}</span><span class='pv-meta'>{ext_label}</span>"
+                )
+            };
+            files_html.push_str(&format!(
+                "<li{li_attrs}><div class='entry-head'>{cb_html}<a class='entry-link' href='{href}' title='{name_esc}'><span class='entry-ic {ic_cls}'>{ic_svg}</span><span class='entry-name'>{name_esc}</span></a></div><a class='card-preview' href='{href}' tabindex='-1'>{preview_inner}</a><span class='meta'>{size_kb} KB</span></li>"
             ));
         }
     }
 
-    if items_html.is_empty() {
-        items_html.push_str(
-            "<li class='meta'>Carpeta vacía o sin archivos visibles para tu perfil.</li>",
-        );
-    }
+    let entries_body_html = if folders_html.is_empty() && files_html.is_empty() {
+        "<div class='entries-wrap'><ul class='list'><li class='meta'>Carpeta vacía o sin archivos visibles para tu perfil.</li></ul></div>".to_string()
+    } else {
+        let mut s = String::from("<div class='entries-wrap'>");
+        if !folders_html.is_empty() {
+            s.push_str("<div class='group-label'>Carpetas</div><ul class='list list-folders'>");
+            s.push_str(&folders_html);
+            s.push_str("</ul>");
+        }
+        if !files_html.is_empty() {
+            s.push_str("<div class='group-label'>Archivos</div><ul class='list list-files'>");
+            s.push_str(&files_html);
+            s.push_str("</ul>");
+        }
+        s.push_str("</div>");
+        s
+    };
 
     let zip_url = if rel_posix.is_empty() {
         format!("{base_prefix}/zip{key_q_only}")
@@ -694,15 +850,22 @@ pub(super) fn render_browse(
         (String::new(), String::new(), String::new())
     };
 
+    let path_nav = render_path_navbar(&base_prefix, &rel_posix, &key_q_only, false);
+    let view_switch_html = format!(
+        "<div class='view-switch' role='group' aria-label='Modo de vista'>\
+           <button type='button' class='view-btn active' id='btn-view-list' title='Vista de lista' aria-label='Vista de lista'>{LUCIDE_LIST_SVG}</button>\
+           <button type='button' class='view-btn' id='btn-view-grid' title='Vista de cuadrícula' aria-label='Vista de cuadrícula'>{LUCIDE_GRID_SVG}</button>\
+         </div>"
+    );
+    let view_script = r#"<script>(function(){const b=document.body,bl=document.getElementById('btn-view-list'),bg=document.getElementById('btn-view-grid');function apply(m){const g=m==='grid';b.classList.toggle('grid-view',g);if(bl)bl.classList.toggle('active',!g);if(bg)bg.classList.toggle('active',g);}try{apply(localStorage.getItem('sharedai_view_mode')||'list');}catch(_){apply('list');}if(bl)bl.addEventListener('click',()=>{apply('list');try{localStorage.setItem('sharedai_view_mode','list');}catch(_){}});if(bg)bg.addEventListener('click',()=>{apply('grid');try{localStorage.setItem('sharedai_view_mode','grid');}catch(_){}});})();</script>"#;
+
     Html(format!(
         "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='dir-view'>\
-         <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span><span class='badge'>{mode_badge}</span>{logout_html}</div>\
-         <h2>{}</h2></div>\
-         <div class='header-actions'>{dir_actions_desktop}<a class='btn-sec' href='{bundle_url}' target='_blank'>Ver bundle.txt</a></div></div>\
-         <ul class='list'>{items_html}</ul>{dir_dl_mobile}{dir_select_footer}</body></html>",
+         <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span><span class='badge'>{mode_badge}</span>{logout_html}</div></div>\
+         <div class='header-actions'>{view_switch_html}{dir_actions_desktop}<a class='btn-sec' href='{bundle_url}' target='_blank'>Ver bundle.txt</a></div></div>\
+         {path_nav}{entries_body_html}{dir_dl_mobile}{dir_select_footer}{view_script}</body></html>",
         html_escape(&root_name),
-        html_escape(&root_name),
-        html_escape(&rel_display)
+        html_escape(&root_name)
     ))
     .into_response()
 }

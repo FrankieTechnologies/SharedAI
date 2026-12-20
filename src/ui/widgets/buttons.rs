@@ -33,13 +33,22 @@ pub fn primary_cta_btn(
     pal: &ThemePalette,
     ic: Icon,
     label: &str,
-    active_style: bool,
+    enabled: bool,
 ) -> bool {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), sense);
     if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.ctx().set_cursor_icon(if enabled {
+            egui::CursorIcon::PointingHand
+        } else {
+            egui::CursorIcon::NotAllowed
+        });
     }
-    let bg = if active_style {
+    let bg = if enabled {
         if resp.hovered() {
             pal.accent.gamma_multiply(0.92)
         } else {
@@ -48,19 +57,19 @@ pub fn primary_cta_btn(
     } else {
         pal.surface_elevated
     };
-    let fg = if active_style {
+    let fg = if enabled {
         pal.on_accent
     } else {
-        pal.on_surface_muted
+        pal.on_surface_muted.gamma_multiply(0.55)
     };
     ui.painter().rect(
         r,
         CornerRadius::same(8),
         bg,
-        if active_style {
+        if enabled {
             Stroke::NONE
         } else {
-            Stroke::new(1.0, if resp.hovered() { pal.accent } else { pal.outline })
+            Stroke::new(1.0, pal.outline)
         },
         StrokeKind::Inside,
     );
@@ -73,7 +82,7 @@ pub fn primary_cta_btn(
     paint_glyph(ui.painter(), Pos2::new(x0 + 8.0, r.center().y), ic, 16.0, fg);
     ui.painter()
         .galley(Pos2::new(x0 + 22.0, r.center().y - dy), gal, fg);
-    resp.clicked()
+    enabled && resp.clicked()
 }
 
 pub fn secondary_btn(ui: &mut egui::Ui, pal: &ThemePalette, ic: Icon, label: &str) -> bool {

@@ -34,7 +34,7 @@ struct NavItem {
 const NAV_ITEMS: [NavItem; 6] = [
     NavItem {
         tab: AppTab::Tunnel,
-        icon: NavIcon::Lucide(Icon::Radio),
+        icon: NavIcon::Custom(CustomIcon::FolderNetwork),
         label: "Túneles",
     },
     NavItem {
