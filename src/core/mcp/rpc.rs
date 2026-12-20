@@ -1,6 +1,6 @@
 use super::panel::render_mcp_dashboard;
 use super::{
-    ct_eq, is_loopback_request, request_origin, sanitize_extra_slug, with_cors, McpAppState,
+    ct_eq, effective_origin, is_loopback_request, sanitize_extra_slug, with_cors, McpAppState,
     McpProfile,
 };
 use crate::config::APP_NAME;
@@ -53,8 +53,12 @@ fn extract_bearer(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-fn unauthorized_mcp_response(headers: &HeaderMap, endpoint_path: &str) -> Response {
-    let origin = request_origin(headers);
+fn unauthorized_mcp_response(
+    st: &McpAppState,
+    headers: &HeaderMap,
+    endpoint_path: &str,
+) -> Response {
+    let origin = effective_origin(st, headers);
     let meta_url = format!("{origin}/.well-known/oauth-protected-resource{endpoint_path}");
     let mut resp = (
         StatusCode::UNAUTHORIZED,
@@ -84,11 +88,11 @@ fn authorize_mcp(
             .into_response());
     };
     let Some(bearer) = extract_bearer(headers) else {
-        return Err(unauthorized_mcp_response(headers, &profile.endpoint_path()));
+        return Err(unauthorized_mcp_response(st, headers, &profile.endpoint_path()));
     };
     let valid = ct_eq(&bearer, &profile.token) || st.runtime.verify_oauth_token(&profile.id, &bearer);
     if !valid {
-        return Err(unauthorized_mcp_response(headers, &profile.endpoint_path()));
+        return Err(unauthorized_mcp_response(st, headers, &profile.endpoint_path()));
     }
     Ok(profile)
 }

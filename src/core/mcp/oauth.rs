@@ -1,5 +1,5 @@
 use super::{
-    ct_eq, generate_mcp_token, html_esc, pkce_s256, request_origin, sha256_hex, with_cors,
+    ct_eq, effective_origin, generate_mcp_token, html_esc, pkce_s256, sha256_hex, with_cors,
     McpAppState, McpProfile, OAuthAccessToken, OAuthAuthCode, OAuthClient,
 };
 use crate::config::APP_NAME;
@@ -16,8 +16,11 @@ use std::time::{Duration, Instant};
 // OAuth 2.1 + PKCE handlers
 // ---------------------------------------------------------------------------
 
-pub(super) async fn well_known_protected_root(headers: HeaderMap) -> Response {
-    let origin = request_origin(&headers);
+pub(super) async fn well_known_protected_root(
+    State(st): State<McpAppState>,
+    headers: HeaderMap,
+) -> Response {
+    let origin = effective_origin(&st, &headers);
     with_cors(
         Json(json!({
             "resource": origin,
@@ -30,10 +33,11 @@ pub(super) async fn well_known_protected_root(headers: HeaderMap) -> Response {
 }
 
 pub(super) async fn well_known_protected_path(
+    State(st): State<McpAppState>,
     AxumPath(rest): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    let origin = request_origin(&headers);
+    let origin = effective_origin(&st, &headers);
     let clean_rest = rest.trim_matches('/');
     let resource_url = if clean_rest.is_empty() {
         origin.clone()
@@ -67,16 +71,20 @@ fn build_auth_server_metadata(origin: &str, issuer: &str) -> Response {
     )
 }
 
-pub(super) async fn well_known_auth_server(headers: HeaderMap) -> Response {
-    let origin = request_origin(&headers);
+pub(super) async fn well_known_auth_server(
+    State(st): State<McpAppState>,
+    headers: HeaderMap,
+) -> Response {
+    let origin = effective_origin(&st, &headers);
     build_auth_server_metadata(&origin, &origin)
 }
 
 pub(super) async fn well_known_auth_server_path(
+    State(st): State<McpAppState>,
     AxumPath(rest): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    let origin = request_origin(&headers);
+    let origin = effective_origin(&st, &headers);
     let clean_rest = rest.trim_matches('/');
     let issuer = if clean_rest.is_empty() {
         origin.clone()

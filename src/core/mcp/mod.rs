@@ -518,6 +518,28 @@ pub(super) fn request_origin(headers: &HeaderMap) -> String {
     format!("{proto}://{host}")
 }
 
+/// Devuelve el origen público exacto (incluyendo puertos no estándar como `:8443` en Tailscale Funnel
+/// o el dominio `*.workers.dev` enviado vía `X-Public-Origin` por un Cloudflare Worker).
+pub(super) fn effective_origin(st: &McpAppState, headers: &HeaderMap) -> String {
+    if let Some(explicit) = headers
+        .get("x-public-origin")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().trim_end_matches('/'))
+        .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
+    {
+        return explicit.to_string();
+    }
+    if !is_loopback_request(headers) {
+        if let Some(pub_u) = st.runtime.public_url() {
+            let trimmed = pub_u.trim().trim_end_matches('/');
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    request_origin(headers)
+}
+
 pub(super) fn is_loopback_request(headers: &HeaderMap) -> bool {
     if headers.contains_key("x-forwarded-for")
         || headers.contains_key("cf-connecting-ip")
