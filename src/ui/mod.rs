@@ -20,7 +20,9 @@ use crate::platform::{
 };
 use crate::ui::icons::setup_fonts;
 use crate::ui::screenshots::ScreenshotRunner;
-use crate::ui::settings_modal::{render_options_viewport, OPTIONS_WIN_SIZE, OPTIONS_WIN_TITLE};
+use crate::ui::settings_modal::{
+    render_options_viewport, OPTIONS_VIEWPORT_ID, OPTIONS_WIN_TITLE,
+};
 use crate::ui::shell::render_main_viewport;
 use crate::ui::state::{AppState, AppTab};
 use crate::ui::theme::apply_egui_visuals;
@@ -265,16 +267,7 @@ impl eframe::App for SharedxAiApp {
         #[cfg(windows)]
         self.sync_tray_tooltip();
 
-        let (
-            options_open,
-            options_want_focus,
-            mut options_target_pos,
-            tray_open,
-            tray_pos,
-            tray_h,
-            need_repaint_250,
-            root_pal_changed,
-        ) = {
+        let (tray_open, tray_pos, tray_h, need_repaint_250) = {
             let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
 
             if g.main_want_focus {
@@ -330,11 +323,32 @@ impl eframe::App for SharedxAiApp {
                 }
             }
 
+            if let Some(new_mode) = g.pending_theme_mode.take() {
+                g.config.theme_mode = new_mode;
+                g.config.save();
+            }
+
             let pal = g.palette();
-            let root_pal_changed = g.last_visuals_pal != Some(pal);
-            if root_pal_changed {
+            if g.last_visuals_pal != Some(pal) {
                 apply_egui_visuals(ctx, &pal);
                 g.last_visuals_pal = Some(pal);
+                ctx.request_repaint_of(ViewportId::ROOT);
+                if g.settings_open {
+                    ctx.request_repaint_of(ViewportId::from_hash_of(OPTIONS_VIEWPORT_ID));
+                }
+                if g.tray_open {
+                    ctx.request_repaint_of(ViewportId::from_hash_of(TRAY_VIEWPORT_ID));
+                }
+            }
+
+            let dwm_key = (pal.is_dark, pal.outline);
+            if g.last_dwm_key != Some(dwm_key) {
+                apply_win32_dwm_to_title(
+                    APP_TITLE,
+                    (pal.outline.r(), pal.outline.g(), pal.outline.b()),
+                    pal.is_dark,
+                );
+                g.last_dwm_key = Some(dwm_key);
             }
 
             if !g.tray_open {
@@ -342,104 +356,15 @@ impl eframe::App for SharedxAiApp {
                 g.tray_paint_stage = 0;
             }
 
-            let want_focus = g.options_want_focus;
-            g.options_want_focus = false;
             let th = estimate_tray_height(&g);
-            (
-                g.settings_open,
-                want_focus,
-                g.options_target_pos,
-                g.tray_open,
-                g.tray_pos,
-                th,
-                need_250,
-                root_pal_changed,
-            )
+            (g.tray_open, g.tray_pos, th, need_250)
         };
 
         if need_repaint_250 {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
 
-        // Ventana independiente de Opciones (modo immediate para sincronizar tema al instante con ROOT)
         if !is_screenshot_mode {
-            let opt_id = ViewportId::from_hash_of("sharedxai_options_viewport");
-            if options_open && options_target_pos.is_none() {
-                let tp = if let Some(outer) = ctx.input(|i| i.viewport().outer_rect) {
-                    Pos2::new(
-                        (outer.center().x - OPTIONS_WIN_SIZE[0] * 0.5).max(32.0),
-                        (outer.center().y - OPTIONS_WIN_SIZE[1] * 0.5).max(32.0),
-                    )
-                } else {
-                    Pos2::new(240.0, 140.0)
-                };
-                self.core
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .options_target_pos = Some(tp);
-                options_target_pos = Some(tp);
-            }
-
-            if options_open {
-                let reveal_frames = self
-                    .core
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .options_reveal_frames;
-                let opt_pos = options_target_pos.unwrap_or(Pos2::new(240.0, 140.0));
-                let opt_vb = ViewportBuilder::default()
-                    .with_title(OPTIONS_WIN_TITLE)
-                    .with_inner_size(OPTIONS_WIN_SIZE)
-                    .with_position(opt_pos)
-                    .with_visible(reveal_frames == 0)
-                    .with_decorations(false)
-                    .with_resizable(false)
-                    .with_transparent(false)
-                    .with_icon(self.options_icon.clone());
-
-                let core_opt = self.core.clone();
-                ctx.show_viewport_immediate(opt_id, opt_vb, |ui, _class| {
-                    render_options_viewport(&core_opt, ui);
-                });
-
-                let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
-                let pal_now = g.palette();
-                if g.last_visuals_pal != Some(pal_now) {
-                    apply_egui_visuals(ctx, &pal_now);
-                    g.last_visuals_pal = Some(pal_now);
-                    ctx.request_repaint();
-                    ctx.request_repaint_of(opt_id);
-                    if g.tray_open {
-                        ctx.request_repaint_of(ViewportId::from_hash_of(TRAY_VIEWPORT_ID));
-                    }
-                } else if root_pal_changed {
-                    ctx.request_repaint_of(opt_id);
-                }
-
-                let should_reveal_now = if g.options_reveal_frames > 0 {
-                    g.options_reveal_frames -= 1;
-                    g.options_want_focus = true;
-                    ctx.request_repaint();
-                    ctx.request_repaint_of(opt_id);
-                    false
-                } else {
-                    options_want_focus
-                };
-                drop(g);
-
-                if should_reveal_now {
-                    restore_main_window_win32(OPTIONS_WIN_TITLE);
-                    ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Focus);
-                }
-            } else {
-                let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
-                g.last_dwm_opts_key = None;
-                g.last_opts_visuals_pal = None;
-                g.options_reveal_frames = 2;
-            }
-
             // Mantener el viewport del menú contextual del tray pre-creado en memoria (sin destello al abrir).
             let tray_id = ViewportId::from_hash_of(TRAY_VIEWPORT_ID);
             let pos = if tray_open {
@@ -468,22 +393,16 @@ impl eframe::App for SharedxAiApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // Sincronizar el estilo local de ROOT con el global recién actualizado en `logic()`
+        // para que widgets nativos como ScrollArea cambien en el mismo frame.
+        ui.set_style(ctx.global_style());
         let is_screenshot_mode = self.screenshot_runner.is_some();
-        let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
-        render_main_viewport(&mut g, &ctx, ui, is_screenshot_mode);
-        let pal = g.palette();
-        let dwm_key = (pal.is_dark, pal.outline);
-        let need_dwm = g.last_dwm_key != Some(dwm_key);
-        if need_dwm {
-            g.last_dwm_key = Some(dwm_key);
+        {
+            let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
+            render_main_viewport(&mut g, &ctx, ui, is_screenshot_mode);
         }
-        drop(g);
-        if need_dwm {
-            apply_win32_dwm_to_title(
-                APP_TITLE,
-                (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-                pal.is_dark,
-            );
+        if !is_screenshot_mode {
+            render_options_viewport(&self.core, &ctx, &self.options_icon);
         }
     }
 }

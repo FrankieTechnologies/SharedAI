@@ -263,6 +263,7 @@ pub struct AppState {
     pub copied_key: Option<(String, Instant)>,
 
     // Cache visual y ventana de Opciones
+    pub pending_theme_mode: Option<String>,
     pub options_want_focus: bool,
     pub options_reveal_frames: u8,
     pub options_target_pos: Option<egui::Pos2>,
@@ -459,8 +460,9 @@ impl AppState {
             log_entity_filter: None,
             log_picker_open: false,
             copied_key: None,
+            pending_theme_mode: None,
             options_want_focus: false,
-            options_reveal_frames: 2,
+            options_reveal_frames: 0,
             options_target_pos: None,
             options_sidebar_compact: true,
             color_picker_state,

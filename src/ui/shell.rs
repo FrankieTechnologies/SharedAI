@@ -275,6 +275,9 @@ fn render_titlebar(
     paint_chrome_btn(ui.painter(), close_rect, &close_resp, Icon::X, true, pal);
 
     if opt_resp.clicked() {
+        if !state.settings_open {
+            state.options_reveal_frames = 2;
+        }
         state.settings_open = true;
         state.options_want_focus = true;
     }

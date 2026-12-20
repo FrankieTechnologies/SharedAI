@@ -1,13 +1,13 @@
 use crate::config::{mask_token, AppConfig};
 use crate::core::tunnel::TunnelProvider;
-use crate::platform::{apply_win32_dwm_to_title, hide_window_win32, read_windows_accent_hex};
+use crate::platform::{apply_win32_dwm_to_title, read_windows_accent_hex};
 use crate::ui::icons::{
     paint_custom_icon, paint_glyph, paint_provider_logo, paint_two_line_centered, semibold,
     CustomIcon, Icon,
 };
 use crate::ui::state::{AppState, CredSection, OptionsTab};
 use crate::ui::tab_tunnel::{render_cf_worker_copy_js_btn, render_token_instructions_card};
-use crate::ui::theme::{apply_egui_visuals, parse_hex_rgb, sync_ui_visuals, ThemePalette};
+use crate::ui::theme::{parse_hex_rgb, ThemePalette};
 use crate::ui::widgets::{
     paint_chrome_btn, paint_color_hex_chip, paint_divider, setting_toggle_row, small_accent_btn,
     small_secondary_btn, styled_password_input, styled_singleline_input, toggle_switch,
@@ -24,7 +24,8 @@ use color_picker::{
 };
 use egui::{
     text::LayoutJob, Align, Color32, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect,
-    RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2, ViewportCommand, ViewportId,
+    RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2, ViewportBuilder, ViewportCommand,
+    ViewportId,
 };
 use std::sync::{Arc, Mutex};
 
@@ -47,69 +48,118 @@ fn section_header(ui: &mut egui::Ui, pal: &ThemePalette, title: &str) {
     ui.add_space(8.0);
 }
 
-/// Ventana independiente de Opciones (réplica exacta de `nfc-bridge-windows`).
-pub fn render_options_viewport(core: &Arc<Mutex<AppState>>, ui: &mut egui::Ui) {
-    let ctx = ui.ctx().clone();
-    if ctx.input(|i| i.viewport().close_requested()) {
-        ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-        if let Ok(mut g) = core.lock() {
-            g.settings_open = false;
-            g.color_picker_state.open = false;
+pub const OPTIONS_VIEWPORT_ID: &str = "sharedxai_options_viewport";
+
+/// Ventana independiente de Opciones (patrón sincronizado de `RenderCV Studio`).
+pub fn render_options_viewport(
+    core: &Arc<Mutex<AppState>>,
+    ctx: &egui::Context,
+    icon: &Arc<egui::IconData>,
+) {
+    let (settings_open, start_visible, cached_pos) = {
+        let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.settings_open {
+            g.last_dwm_opts_key = None;
+            g.last_opts_visuals_pal = None;
+            g.options_reveal_frames = 0;
+            g.options_target_pos = None;
+            return;
         }
-        hide_window_win32(OPTIONS_WIN_TITLE);
-        ctx.request_repaint_of(ViewportId::ROOT);
+        (true, g.options_reveal_frames == 0, g.options_target_pos)
+    };
+    if !settings_open {
         return;
     }
 
-    let (pal, needs_vis_before) = {
+    let opt_id = ViewportId::from_hash_of(OPTIONS_VIEWPORT_ID);
+
+    let target_pos = cached_pos.unwrap_or_else(|| {
+        let pos = ctx
+            .input(|i| i.viewport().outer_rect)
+            .filter(|r| r.width() > 200.0 && r.min.x > -10000.0)
+            .map(|outer| {
+                Pos2::new(
+                    (outer.center().x - OPTIONS_WIN_SIZE[0] * 0.5).max(20.0),
+                    (outer.center().y - OPTIONS_WIN_SIZE[1] * 0.5).max(20.0),
+                )
+            })
+            .unwrap_or(Pos2::new(240.0, 140.0));
+        core.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .options_target_pos = Some(pos);
+        pos
+    });
+
+    // Crear el viewport oculto mientras winit quita la barra nativa y egui pinta los primeros
+    // frames offscreen, evitando cualquier destello en blanco.
+    let vb = ViewportBuilder::default()
+        .with_title(OPTIONS_WIN_TITLE)
+        .with_inner_size(OPTIONS_WIN_SIZE)
+        .with_position(target_pos)
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_transparent(false)
+        .with_visible(start_visible)
+        .with_icon(icon.clone());
+
+    ctx.show_viewport_immediate(opt_id, vb, |ui, _class| {
+        let opt_ctx = ui.ctx().clone();
+        ui.set_style(opt_ctx.global_style());
+        if opt_ctx.input(|i| i.viewport().close_requested()) {
+            opt_ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
+            g.settings_open = false;
+            g.color_picker_state.open = false;
+            return;
+        }
+
         let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
         if !g.settings_open {
-            drop(g);
-            hide_window_win32(OPTIONS_WIN_TITLE);
             return;
         }
         let pal = g.palette();
-        let need_vis = g.last_opts_visuals_pal != Some(pal);
-        if need_vis {
-            g.last_opts_visuals_pal = Some(pal);
+        let dwm_key = (pal.is_dark, pal.outline);
+        if g.last_dwm_opts_key != Some(dwm_key) {
+            g.last_dwm_opts_key = Some(dwm_key);
+            apply_win32_dwm_to_title(
+                OPTIONS_WIN_TITLE,
+                (pal.outline.r(), pal.outline.g(), pal.outline.b()),
+                pal.is_dark,
+            );
         }
-        (pal, need_vis)
-    };
-    if needs_vis_before {
-        apply_egui_visuals(&ctx, &pal);
-    }
-    sync_ui_visuals(ui, &pal);
+
+        let close_clicked = render_options_chrome(&mut g, &opt_ctx, ui, &pal, true);
+        if close_clicked {
+            g.settings_open = false;
+            g.color_picker_state.open = false;
+            opt_ctx.request_repaint_of(ViewportId::ROOT);
+        }
+    });
 
     let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
-    let close_clicked = render_options_chrome(&mut g, &ctx, ui, &pal, true);
-    let dwm_key = (pal.is_dark, pal.outline);
-    let need_dwm_now = g.last_dwm_opts_key != Some(dwm_key);
-    if need_dwm_now {
-        g.last_dwm_opts_key = Some(dwm_key);
-    }
-    let pal_after = g.palette();
-    let pal_changed = pal_after != pal;
-    if close_clicked {
-        g.settings_open = false;
-        g.color_picker_state.open = false;
+    let mut reveal_and_focus = false;
+    let mut repaint_more = false;
+    if g.options_reveal_frames > 0 {
+        g.options_reveal_frames -= 1;
+        repaint_more = true;
+        if g.options_reveal_frames == 0 {
+            g.options_want_focus = false;
+            reveal_and_focus = true;
+        }
+    } else if g.options_want_focus {
+        g.options_want_focus = false;
+        reveal_and_focus = true;
     }
     drop(g);
 
-    if need_dwm_now {
-        apply_win32_dwm_to_title(
-            OPTIONS_WIN_TITLE,
-            (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-            pal.is_dark,
-        );
-    }
-    if close_clicked {
-        hide_window_win32(OPTIONS_WIN_TITLE);
-        ctx.request_repaint_of(ViewportId::ROOT);
-    }
-    if pal_changed {
-        apply_egui_visuals(&ctx, &pal_after);
-        ctx.request_repaint_of(ViewportId::ROOT);
+    if repaint_more {
+        ctx.request_repaint_of(opt_id);
         ctx.request_repaint();
+    }
+    if reveal_and_focus {
+        ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Focus);
     }
 }
 
@@ -445,9 +495,12 @@ fn render_appearance_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                                         lbl_gal,
                                         fg,
                                     );
-                                    if resp.clicked() {
-                                        state.config.theme_mode = mode_k.to_string();
-                                        state.config.save();
+                                    if resp.clicked() && state.config.theme_mode != mode_k {
+                                        // Diferir el cambio al inicio del siguiente frame de ROOT para que
+                                        // ambas ventanas y scrollbars cambien al mismo tiempo.
+                                        state.pending_theme_mode = Some(mode_k.to_string());
+                                        ui.ctx().request_repaint_of(ViewportId::ROOT);
+                                        ui.ctx().request_repaint();
                                     }
                                 }
                             });
