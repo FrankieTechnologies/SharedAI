@@ -344,7 +344,7 @@ fn render_sidebar_overlay(
     pal: &ThemePalette,
     body_rect: Rect,
 ) {
-    let t_anim = ctx.animate_bool_with_time(Id::unique("ftp_sb_anim"), state.sidebar_expanded, 0.16);
+    let t_anim = ctx.animate_bool_with_time(Id::unique("sharedxai_sb_anim"), state.sidebar_expanded, 0.16);
     let sb_w = SIDEBAR_COLLAPSED_W + (SIDEBAR_EXPANDED_W - SIDEBAR_COLLAPSED_W) * t_anim;
     let label_alpha = ((t_anim - 0.22) / 0.78).clamp(0.0, 1.0);
 
@@ -371,7 +371,7 @@ fn render_sidebar_overlay(
     let shares_count = state.active_shares_count();
     let mcp_count = state.active_mcp_count();
 
-    egui::Area::new(Id::unique("ftp_sidebar_overlay"))
+    egui::Area::new(Id::unique("sharedxai_sidebar_overlay"))
         .order(egui::Order::Foreground)
         .fixed_pos(sb_rect.min)
         .constrain(false)

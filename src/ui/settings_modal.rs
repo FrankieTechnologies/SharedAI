@@ -130,7 +130,7 @@ pub fn render_settings_screenshot_overlay(
     pal: &ThemePalette,
     body_rect: Rect,
 ) {
-    egui::Area::new(Id::unique("ftp_settings_ss_backdrop"))
+    egui::Area::new(Id::unique("sharedxai_settings_ss_backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(body_rect.min)
         .show(ctx, |ui| {
@@ -144,7 +144,7 @@ pub fn render_settings_screenshot_overlay(
 
     let modal_size = Vec2::new(OPTIONS_WIN_SIZE[0], OPTIONS_WIN_SIZE[1]);
     let modal_pos = body_rect.center() - modal_size * 0.5;
-    egui::Area::new(Id::unique("ftp_settings_ss_win"))
+    egui::Area::new(Id::unique("sharedxai_settings_ss_win"))
         .order(egui::Order::Foreground)
         .fixed_pos(modal_pos)
         .show(ctx, |ui| {
@@ -229,7 +229,7 @@ fn render_options_chrome(
             let body_h = ui.available_height();
             let compact_now = state.options_sidebar_compact;
             let t_anim =
-                ctx.animate_bool_with_time(Id::unique("ftp_opts_sb_anim"), compact_now, 0.16);
+                ctx.animate_bool_with_time(Id::unique("sharedxai_opts_sb_anim"), compact_now, 0.16);
             let sb_w = egui::lerp(196.0..=52.0, t_anim);
 
             ui.horizontal_top(|ui| {
@@ -354,7 +354,7 @@ fn render_options_chrome(
                         egui::Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             egui::ScrollArea::vertical()
-                                .id_salt("ftp_opts_content_scroll")
+                                .id_salt("sharedxai_opts_content_scroll")
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| match state.options_tab {
                                     OptionsTab::Appearance => {

@@ -182,7 +182,7 @@ pub fn run_app(
             };
             let screenshot_runner = screenshot_dir.map(ScreenshotRunner::new);
 
-            Ok(Box::new(FtpForAiApp {
+            Ok(Box::new(SharedxAiApp {
                 core,
                 options_icon,
                 #[cfg(windows)]
@@ -196,7 +196,7 @@ pub fn run_app(
     .map_err(|e| anyhow::anyhow!("eframe error: {e}"))
 }
 
-struct FtpForAiApp {
+struct SharedxAiApp {
     core: Arc<Mutex<AppState>>,
     options_icon: Arc<egui::IconData>,
     #[cfg(windows)]
@@ -206,7 +206,7 @@ struct FtpForAiApp {
     screenshot_runner: Option<ScreenshotRunner>,
 }
 
-impl FtpForAiApp {
+impl SharedxAiApp {
     #[cfg(windows)]
     fn sync_tray_tooltip(&mut self) {
         let Some(ref tray) = self.tray else {
@@ -236,7 +236,7 @@ impl FtpForAiApp {
     }
 }
 
-impl Drop for FtpForAiApp {
+impl Drop for SharedxAiApp {
     fn drop(&mut self) {
         if let Ok(mut g) = self.core.lock() {
             g.stop_all();
@@ -244,7 +244,7 @@ impl Drop for FtpForAiApp {
     }
 }
 
-impl eframe::App for FtpForAiApp {
+impl eframe::App for SharedxAiApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         self.core
             .lock()
@@ -373,7 +373,7 @@ impl eframe::App for FtpForAiApp {
 
         // Ventana independiente de Opciones (modo immediate para sincronizar tema al instante con ROOT)
         if !is_screenshot_mode {
-            let opt_id = ViewportId::from_hash_of("ftp_options_viewport");
+            let opt_id = ViewportId::from_hash_of("sharedxai_options_viewport");
             if options_open && options_target_pos.is_none() {
                 let tp = if let Some(outer) = ctx.input(|i| i.viewport().outer_rect) {
                     Pos2::new(

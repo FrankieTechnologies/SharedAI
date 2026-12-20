@@ -1433,38 +1433,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ftp-for-ai"
-version = "0.11.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "chrono",
- "color-picker",
- "eframe",
- "egui",
- "egui_extras",
- "flate2",
- "globset",
- "lucide-icons",
- "mime_guess",
- "open",
- "rand 0.8.8",
- "regex",
- "reqwest",
- "rfd",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tray-icon",
- "urlencoding",
- "which",
- "windows-sys 0.61.2",
- "zip",
-]
-
-[[package]]
 name = "futures-channel"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3938,6 +3906,38 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest",
+]
+
+[[package]]
+name = "sharedxai"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "color-picker",
+ "eframe",
+ "egui",
+ "egui_extras",
+ "flate2",
+ "globset",
+ "lucide-icons",
+ "mime_guess",
+ "open",
+ "rand 0.8.8",
+ "regex",
+ "reqwest",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tray-icon",
+ "urlencoding",
+ "which",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

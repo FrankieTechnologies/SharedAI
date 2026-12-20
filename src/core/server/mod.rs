@@ -121,7 +121,7 @@ pub async fn start_server(
 }
 
 pub(super) fn cookie_name(session: &str) -> String {
-    format!("ftp_ai_key_{session}")
+    format!("sharedxai_key_{session}")
 }
 
 fn encode_cred_cookie(mode: &str, profile_id: &str, username: &str, password: &str) -> String {

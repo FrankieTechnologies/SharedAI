@@ -46,7 +46,7 @@ pub(super) fn render_mcp_connect_guide(
         .trim_matches('-')
         .to_string();
     let server_key = if slug_key.is_empty() {
-        "ftp-for-ai".to_string()
+        "sharedxai".to_string()
     } else {
         slug_key
     };

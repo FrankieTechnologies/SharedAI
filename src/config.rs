@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 #[macro_export]
 macro_rules! app_name {
     () => {
-        "FTP for AI"
+        "SharedxAI"
     };
 }
 
@@ -105,7 +105,7 @@ impl Default for AppConfig {
             cf_worker_url: String::new(),
             cf_workers: Vec::new(),
             ts_docker_authkey: String::new(),
-            ts_docker_hostname: "ftp-for-ai".to_string(),
+            ts_docker_hostname: "sharedxai".to_string(),
             ngrok_authtoken: String::new(),
             pinggy_token: String::new(),
             last_stable_tunnel_provider: None,

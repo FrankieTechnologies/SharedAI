@@ -156,7 +156,7 @@ impl TunnelProvider {
             Self::TailscaleMultiNode => {
                 let mut parts = extra_token.splitn(2, '\n');
                 let authkey = parts.next().unwrap_or("").trim();
-                let raw_host = parts.next().unwrap_or("ftp-for-ai").trim();
+                let raw_host = parts.next().unwrap_or("sharedxai").trim();
                 let host: String = raw_host
                     .chars()
                     .map(|c| {
@@ -170,11 +170,11 @@ impl TunnelProvider {
                     .trim_matches('-')
                     .to_string();
                 let host = if host.is_empty() {
-                    "ftp-for-ai".to_string()
+                    "sharedxai".to_string()
                 } else {
                     host
                 };
-                let container_name = format!("ftp-for-ai-ts-{host}");
+                let container_name = format!("sharedxai-ts-{host}");
                 let script = format!(
                     "tailscaled --tun=userspace-networking --statedir=/tmp/ts & \
                      sleep 3 && \

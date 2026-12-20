@@ -1,5 +1,5 @@
 [package]
-name = "ftp-for-ai"
+name = "sharedxai"
 version = "0.11.0"
 edition = "2021"
 description = "Comparte carpetas locales para IA mediante servidor HTTP embebido, túneles o GitHub Gists"

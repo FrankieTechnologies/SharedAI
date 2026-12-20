@@ -22,7 +22,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-pub const AUTOSTART_REG_NAME: &str = "FtpForAi";
+pub const AUTOSTART_REG_NAME: &str = "SharedxAI";
 
 /// Fila cacheada del árbol de carpetas MCP: (rel_posix, nombre, es_dir, profundidad, expandido).
 pub type McpTreeRow = (String, String, bool, usize, bool);

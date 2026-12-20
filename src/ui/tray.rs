@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const TRAY_POPUP_WIDTH: f32 = 296.0;
-pub const TRAY_VIEWPORT_ID: &str = "ftp_tray_popup_viewport";
+pub const TRAY_VIEWPORT_ID: &str = "sharedxai_tray_popup_viewport";
 
 pub fn estimate_tray_height(g: &AppState) -> f32 {
     let has_copy_row = g.is_server_running();

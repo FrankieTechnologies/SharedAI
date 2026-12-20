@@ -227,8 +227,8 @@ impl ScreenshotRunner {
 fn seed_demo_state(state: &mut AppState) {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     state.config.last_folder = cwd.display().to_string();
-    state.public_url = Some("https://demo-ftp-ai.trycloudflare.com".to_string());
-    state.gist_desc_buf = "Snapshot arquitectura FTP for AI (Rust/egui)".to_string();
+    state.public_url = Some("https://demo-sharedxai.trycloudflare.com".to_string());
+    state.gist_desc_buf = "Snapshot arquitectura SharedxAI (Rust/egui)".to_string();
     state.gist_subfolder_buf = "src".to_string();
     if state.github_token_buf.trim().is_empty() {
         state.github_token_buf = "ghp_demo00000000000000000000000009x2".to_string();
@@ -250,7 +250,7 @@ fn seed_demo_state(state: &mut AppState) {
     let share1 = SharedFolder {
         id: "demo_share_1".to_string(),
         root_dir: cwd.clone(),
-        session_name: "ftp-for-ai".to_string(),
+        session_name: "sharedxai".to_string(),
         secret_token: "a9f3c21b8e4d".to_string(),
         active: true,
         auto_start: true,
@@ -354,18 +354,18 @@ fn seed_demo_state(state: &mut AppState) {
         LogEntry {
             time: "17:40:15".to_string(),
             source: LogSource::Tunnel,
-            message: "Cloudflare Quick Tunnel activo: https://demo-ftp-ai.trycloudflare.com"
+            message: "Cloudflare Quick Tunnel activo: https://demo-sharedxai.trycloudflare.com"
                 .to_string(),
         },
         LogEntry {
             time: "17:41:02".to_string(),
             source: LogSource::Server,
-            message: "GET /ftp-for-ai/a9f3c21b8e4d/ -> 200 OK (perfil: Invitado IA)".to_string(),
+            message: "GET /sharedxai/a9f3c21b8e4d/ -> 200 OK (perfil: Invitado IA)".to_string(),
         },
         LogEntry {
             time: "17:41:19".to_string(),
             source: LogSource::Server,
-            message: "GET /ftp-for-ai/a9f3c21b8e4d/raw/src/main.rs -> 200 OK".to_string(),
+            message: "GET /sharedxai/a9f3c21b8e4d/raw/src/main.rs -> 200 OK".to_string(),
         },
         LogEntry {
             time: "17:42:05".to_string(),

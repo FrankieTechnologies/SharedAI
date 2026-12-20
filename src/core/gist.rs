@@ -69,7 +69,7 @@ fn github_client() -> Result<&'static Client> {
     CLIENT
         .get_or_init(|| {
             Client::builder()
-                .user_agent("FTP-for-AI-Rust")
+                .user_agent("SharedxAI-Rust")
                 .build()
                 .map_err(|e| e.to_string())
         })
