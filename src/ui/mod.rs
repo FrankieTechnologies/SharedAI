@@ -391,12 +391,17 @@ impl eframe::App for SharedxAiApp {
             }
 
             if options_open {
+                let reveal_frames = self
+                    .core
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .options_reveal_frames;
                 let opt_pos = options_target_pos.unwrap_or(Pos2::new(240.0, 140.0));
                 let opt_vb = ViewportBuilder::default()
                     .with_title(OPTIONS_WIN_TITLE)
                     .with_inner_size(OPTIONS_WIN_SIZE)
                     .with_position(opt_pos)
-                    .with_visible(true)
+                    .with_visible(reveal_frames == 0)
                     .with_decorations(false)
                     .with_resizable(false)
                     .with_transparent(false)
@@ -428,9 +433,19 @@ impl eframe::App for SharedxAiApp {
                 } else if root_pal_changed {
                     ctx.request_repaint_of(opt_id);
                 }
+
+                let should_reveal_now = if g.options_reveal_frames > 0 {
+                    g.options_reveal_frames -= 1;
+                    g.options_want_focus = true;
+                    ctx.request_repaint();
+                    ctx.request_repaint_of(opt_id);
+                    false
+                } else {
+                    options_want_focus
+                };
                 drop(g);
 
-                if options_want_focus {
+                if should_reveal_now {
                     restore_main_window_win32(OPTIONS_WIN_TITLE);
                     ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Minimized(false));
@@ -440,6 +455,7 @@ impl eframe::App for SharedxAiApp {
                 let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
                 g.last_dwm_opts_key = None;
                 g.last_opts_visuals_pal = None;
+                g.options_reveal_frames = 2;
             }
 
             // Mantener el viewport del menú contextual del tray pre-creado en memoria (sin destello al abrir).

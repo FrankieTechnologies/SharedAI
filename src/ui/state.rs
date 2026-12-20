@@ -264,6 +264,7 @@ pub struct AppState {
 
     // Cache visual y ventana de Opciones
     pub options_want_focus: bool,
+    pub options_reveal_frames: u8,
     pub options_target_pos: Option<egui::Pos2>,
     pub options_sidebar_compact: bool,
     pub color_picker_state: color_picker::ColorPickerState,
@@ -459,6 +460,7 @@ impl AppState {
             log_picker_open: false,
             copied_key: None,
             options_want_focus: false,
+            options_reveal_frames: 2,
             options_target_pos: None,
             options_sidebar_compact: true,
             color_picker_state,
