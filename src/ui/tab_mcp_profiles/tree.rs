@@ -1,6 +1,6 @@
 use super::render_back_header;
 use crate::core::mcp::McpProfile;
-use crate::ui::icons::{paint_glyph, Icon};
+use crate::ui::icons::{file_tree_icon, paint_glyph, Icon};
 use crate::ui::state::{AppState, McpRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{paint_status_badge, truncate_text_to_width};
@@ -194,7 +194,7 @@ fn render_mcp_folder_tree(
                                 Icon::Folder
                             }
                         } else {
-                            Icon::File
+                            file_tree_icon(name)
                         };
                         paint_glyph(
                             ui.painter(),

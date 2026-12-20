@@ -56,9 +56,39 @@ fn render_web_tree_preview(p: &McpProfile) -> String {
     const CHEV_SVG: &str = "<svg width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m9 18 6-6-6-6'/></svg>";
     const FOLDER_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/></svg>";
     const FOLDER_OPEN_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'/></svg>";
-    const FILE_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/></svg>";
     const EYE_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/><circle cx='12' cy='12' r='3'/></svg>";
     const EYE_OFF_SVG: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49'/><path d='M14.084 14.158a3 3 0 0 1-4.242-4.242'/><path d='M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143'/><path d='m2 2 20 20'/></svg>";
+
+    fn web_file_icon_svg(name: &str) -> &'static str {
+        const FILE_IMAGE: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><circle cx='10' cy='12' r='2'/><path d='m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22'/></svg>";
+        const FILE_PLAY: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='m10 11 5 3-5 3v-6Z'/></svg>";
+        const FILE_MUSIC: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><circle cx='10' cy='16' r='2'/><path d='M12 16v-5l4-1'/></svg>";
+        const FILE_ARCHIVE: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 12v-1'/><path d='M10 18v-2'/><path d='M10 7V6'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='M15.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v16a2 2 0 0 0 .274 1.01'/><circle cx='10' cy='20' r='2'/></svg>";
+        const FILE_CODE: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 12.5 8 15l2 2.5'/><path d='m14 12.5 2 2.5-2 2.5'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z'/></svg>";
+        const FILE_TEXT: &str = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='M10 9H8'/><path d='M16 13H8'/><path d='M16 17H8'/></svg>";
+
+        let ext = Path::new(name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match ext.as_str() {
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "bmp" | "svg" | "tif" | "tiff"
+            | "avif" | "heic" | "heif" => FILE_IMAGE,
+            "mp4" | "webm" | "mov" | "m4v" | "ogv" | "avi" | "mkv" | "wmv" | "flv" | "mpg"
+            | "mpeg" | "3gp" => FILE_PLAY,
+            "mp3" | "wav" | "ogg" | "m4a" | "flac" | "aac" | "wma" | "opus" | "aiff" | "mid"
+            | "midi" => FILE_MUSIC,
+            "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "lz" | "lz4"
+            | "cab" | "iso" | "dmg" => FILE_ARCHIVE,
+            "rs" | "py" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "toml" | "json" | "jsonc"
+            | "yaml" | "yml" | "html" | "htm" | "css" | "scss" | "sass" | "less" | "c" | "cpp"
+            | "cc" | "cxx" | "h" | "hpp" | "cs" | "go" | "java" | "kt" | "kts" | "swift" | "php"
+            | "rb" | "lua" | "sh" | "bash" | "zsh" | "ps1" | "bat" | "cmd" | "sql" | "xml" | "vue"
+            | "svelte" | "astro" | "dart" | "zig" | "nim" | "md" => FILE_CODE,
+            _ => FILE_TEXT,
+        }
+    }
 
     struct TreeWalkCtx<'a> {
         root: &'a Path,
@@ -142,11 +172,12 @@ fn render_web_tree_preview(p: &McpProfile) -> String {
                     self.walk(&path, depth + 1, out);
                     out.push_str("</div></div>");
                 } else {
+                    let file_svg = web_file_icon_svg(&label);
                     out.push_str(&format!(
                         "<div class='{row_cls}'>\
                            <div class='tleft'>\
                              <span class='tchev-sp'></span>\
-                             <span class='tic file'>{FILE_SVG}</span>\
+                             <span class='tic file'>{file_svg}</span>\
                              <span class='tname'>{lbl_esc}</span>\
                            </div>\
                            <form method='POST' action='/mcp-panel/{pid_esc}/toggle-hidden' style='margin:0;'>\

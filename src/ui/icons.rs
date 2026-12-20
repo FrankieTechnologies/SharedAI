@@ -205,3 +205,28 @@ pub fn paint_two_line_centered(
     painter.galley(Pos2::new(x, title_y), t_gal, title_col);
     painter.galley(Pos2::new(x, desc_y), d_gal, desc_col);
 }
+
+/// Icono Lucide según extensión de archivo (compartido entre pestaña Compartidos y Perfiles MCP).
+pub fn file_tree_icon(name: &str) -> Icon {
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "bmp" | "svg" | "tif" | "tiff"
+        | "avif" | "heic" | "heif" => Icon::FileImage,
+        "mp4" | "webm" | "mov" | "m4v" | "ogv" | "avi" | "mkv" | "wmv" | "flv" | "mpg"
+        | "mpeg" | "3gp" => Icon::FilePlay,
+        "mp3" | "wav" | "ogg" | "m4a" | "flac" | "aac" | "wma" | "opus" | "aiff" | "mid"
+        | "midi" => Icon::FileMusic,
+        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "lz" | "lz4"
+        | "cab" | "iso" | "dmg" => Icon::FileArchive,
+        "rs" | "py" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "toml" | "json" | "jsonc"
+        | "yaml" | "yml" | "html" | "htm" | "css" | "scss" | "sass" | "less" | "c" | "cpp"
+        | "cc" | "cxx" | "h" | "hpp" | "cs" | "go" | "java" | "kt" | "kts" | "swift" | "php"
+        | "rb" | "lua" | "sh" | "bash" | "zsh" | "ps1" | "bat" | "cmd" | "sql" | "xml" | "vue"
+        | "svelte" | "astro" | "dart" | "zig" | "nim" | "md" => Icon::FileCode,
+        _ => Icon::FileText,
+    }
+}

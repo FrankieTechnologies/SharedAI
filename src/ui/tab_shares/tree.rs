@@ -1,6 +1,6 @@
 use super::render_back_header;
 use crate::core::shares::{matches_path_or_ancestor, SharedFolder};
-use crate::ui::icons::{paint_glyph, Icon};
+use crate::ui::icons::{file_tree_icon, paint_glyph, Icon};
 use crate::ui::state::{AppState, ShareRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
@@ -550,29 +550,5 @@ pub(super) fn render_right_tree(
             }
         }
         state.save_shares_now();
-    }
-}
-
-fn file_tree_icon(name: &str) -> Icon {
-    let ext = std::path::Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "bmp" | "svg" | "tif" | "tiff"
-        | "avif" | "heic" | "heif" => Icon::FileImage,
-        "mp4" | "webm" | "mov" | "m4v" | "ogv" | "avi" | "mkv" | "wmv" | "flv" | "mpg"
-        | "mpeg" | "3gp" => Icon::FilePlay,
-        "mp3" | "wav" | "ogg" | "m4a" | "flac" | "aac" | "wma" | "opus" | "aiff" | "mid"
-        | "midi" => Icon::FileMusic,
-        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "lz" | "lz4"
-        | "cab" | "iso" | "dmg" => Icon::FileArchive,
-        "rs" | "py" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "toml" | "json" | "jsonc"
-        | "yaml" | "yml" | "html" | "htm" | "css" | "scss" | "sass" | "less" | "c" | "cpp"
-        | "cc" | "cxx" | "h" | "hpp" | "cs" | "go" | "java" | "kt" | "kts" | "swift" | "php"
-        | "rb" | "lua" | "sh" | "bash" | "zsh" | "ps1" | "bat" | "cmd" | "sql" | "xml" | "vue"
-        | "svelte" | "astro" | "dart" | "zig" | "nim" | "md" => Icon::FileCode,
-        _ => Icon::FileText,
     }
 }
