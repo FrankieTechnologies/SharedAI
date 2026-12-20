@@ -28,6 +28,16 @@ pub const AUTOSTART_REG_NAME: &str = "FtpForAi";
 pub type McpTreeRow = (String, String, bool, usize, bool);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CredSection {
+    GitHubGist,
+    CloudflareNamed,
+    CloudflareWorkers,
+    TailscaleMultiNode,
+    Ngrok,
+    Pinggy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppTab {
     Tunnel,
     Shares,
@@ -218,6 +228,9 @@ pub struct AppState {
     pub editing_ngrok_token: bool,
     pub new_pinggy_token_buf: String,
     pub editing_pinggy_token: bool,
+    pub new_ts_docker_key_buf: String,
+    pub editing_ts_docker_key: bool,
+    pub expanded_cred_section: Option<CredSection>,
     pub new_cf_worker_name_buf: String,
     pub new_cf_worker_url_buf: String,
     pub cf_worker_picker_open: bool,
@@ -410,6 +423,9 @@ impl AppState {
             editing_ngrok_token: false,
             new_pinggy_token_buf: String::new(),
             editing_pinggy_token: false,
+            new_ts_docker_key_buf: String::new(),
+            editing_ts_docker_key: false,
+            expanded_cred_section: None,
             new_cf_worker_name_buf: String::new(),
             new_cf_worker_url_buf: String::new(),
             cf_worker_picker_open: false,
