@@ -529,27 +529,7 @@ pub(crate) fn render_provider_token_section(
                 }
             });
             ui.add_space(8.0);
-            if secondary_btn(
-                ui,
-                pal,
-                if state.is_copied("cf_worker_js") {
-                    Icon::Check
-                } else {
-                    Icon::Copy
-                },
-                if state.is_copied("cf_worker_js") {
-                    "Script Worker copiado"
-                } else {
-                    "Copiar script Worker (JS) para Cloudflare"
-                },
-            ) {
-                let ts_host = crate::core::tunnel::detect_tailscale_dns_name()
-                    .unwrap_or_else(|| "tu-pc.tailnet.ts.net".to_string());
-                let worker_script = format!(
-                    "export default {{\n  async fetch(request) {{\n    const upstream = \"https://{ts_host}:8443\";\n    const inUrl = new URL(request.url);\n    const target = upstream + inUrl.pathname + inUrl.search;\n    const headers = new Headers(request.headers);\n    headers.set(\"X-Public-Origin\", inUrl.origin);\n    return fetch(new Request(target, {{\n      method: request.method,\n      headers,\n      body: request.method === \"GET\" || request.method === \"HEAD\" ? undefined : request.body,\n      redirect: \"manual\"\n    }}));\n  }}\n}};"
-                );
-                state.copy_text(&ui.ctx().clone(), "cf_worker_js", &worker_script);
-            }
+            render_cf_worker_copy_js_btn(state, ui, pal);
             ui.add_space(10.0);
             render_token_instructions_card(
                 ui,
@@ -828,7 +808,35 @@ pub(crate) fn render_cf_worker_selector(
     }
 }
 
-fn render_token_instructions_card(
+pub(crate) fn render_cf_worker_copy_js_btn(
+    state: &mut AppState,
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+) {
+    if secondary_btn(
+        ui,
+        pal,
+        if state.is_copied("cf_worker_js") {
+            Icon::Check
+        } else {
+            Icon::Copy
+        },
+        if state.is_copied("cf_worker_js") {
+            "Script Worker copiado"
+        } else {
+            "Copiar script Worker (JS) para Cloudflare"
+        },
+    ) {
+        let ts_host = crate::core::tunnel::detect_tailscale_dns_name()
+            .unwrap_or_else(|| "tu-pc.tailnet.ts.net".to_string());
+        let worker_script = format!(
+            "export default {{\n  async fetch(request) {{\n    const upstream = \"https://{ts_host}:8443\";\n    const inUrl = new URL(request.url);\n    const target = upstream + inUrl.pathname + inUrl.search;\n    const headers = new Headers(request.headers);\n    headers.set(\"X-Public-Origin\", inUrl.origin);\n    return fetch(new Request(target, {{\n      method: request.method,\n      headers,\n      body: request.method === \"GET\" || request.method === \"HEAD\" ? undefined : request.body,\n      redirect: \"manual\"\n    }}));\n  }}\n}};"
+        );
+        state.copy_text(&ui.ctx().clone(), "cf_worker_js", &worker_script);
+    }
+}
+
+pub(crate) fn render_token_instructions_card(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
     title: &str,

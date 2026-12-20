@@ -6,6 +6,7 @@ use crate::ui::icons::{
     CustomIcon, Icon,
 };
 use crate::ui::state::{AppState, CredSection, OptionsTab};
+use crate::ui::tab_tunnel::{render_cf_worker_copy_js_btn, render_token_instructions_card};
 use crate::ui::theme::{apply_egui_visuals, parse_hex_rgb, ThemePalette};
 use crate::ui::widgets::{
     paint_chrome_btn, paint_color_hex_chip, paint_divider, setting_toggle_row, small_accent_btn,
@@ -1117,6 +1118,86 @@ fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal:
     }
 }
 
+fn render_instructions_expander(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    expanded_slot: &mut Option<CredSection>,
+    section: CredSection,
+    title: &str,
+    steps: &[&str],
+    link: Option<(&str, &str)>,
+) {
+    ui.add_space(8.0);
+    let is_open = *expanded_slot == Some(section);
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let bg = if is_open {
+        pal.surface_card
+    } else if resp.hovered() {
+        pal.surface_elevated
+    } else {
+        Color32::TRANSPARENT
+    };
+    let border = if is_open || resp.hovered() {
+        pal.outline
+    } else {
+        Color32::TRANSPARENT
+    };
+    if bg != Color32::TRANSPARENT || border != Color32::TRANSPARENT {
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(7),
+            bg,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+    }
+    let fg = if is_open || resp.hovered() {
+        pal.accent_on_soft
+    } else {
+        pal.on_surface_muted
+    };
+    paint_glyph(
+        ui.painter(),
+        Pos2::new(rect.left() + 12.0, rect.center().y),
+        Icon::Info,
+        13.5,
+        fg,
+    );
+    ui.painter().text(
+        Pos2::new(rect.left() + 26.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        if is_open {
+            "Ocultar instrucciones"
+        } else {
+            "Ver instrucciones de configuración"
+        },
+        semibold(11.5),
+        fg,
+    );
+    paint_glyph(
+        ui.painter(),
+        Pos2::new(rect.right() - 12.0, rect.center().y),
+        if is_open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        },
+        13.5,
+        fg,
+    );
+    if resp.clicked() {
+        *expanded_slot = if is_open { None } else { Some(section) };
+    }
+    if *expanded_slot == Some(section) {
+        ui.add_space(6.0);
+        render_token_instructions_card(ui, pal, title, steps, link);
+    }
+}
+
 fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
     section_header(ui, pal, "TOKENS Y CREDENCIALES");
     let w = ui.available_width();
@@ -1171,6 +1252,19 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                         }
                         TokenRowAction::None => {}
                     }
+                    render_instructions_expander(
+                        ui,
+                        pal,
+                        &mut state.expanded_cred_instructions,
+                        CredSection::GitHubGist,
+                        "Cómo obtener un Token de GitHub Gist",
+                        &[
+                            "1. Entra a github.com/settings/tokens y genera un Personal access token (classic).",
+                            "2. Marca únicamente el permiso 'gist' y confirma la creación.",
+                            "3. Copia el token generado (empieza por ghp_...) y pégalo arriba.",
+                        ],
+                        Some(("github.com/settings/tokens", "https://github.com/settings/tokens")),
+                    );
                 });
             }
 
@@ -1245,6 +1339,28 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                         state.config.cf_named_domain = state.cf_named_domain_buf.trim().to_string();
                         state.config.save();
                     }
+                    let port = state
+                        .running_server
+                        .as_ref()
+                        .map(|s| s.port)
+                        .unwrap_or(state.config.port);
+                    let step3 = format!(
+                        "3. En Public Hostname vincula tu dominio al servicio HTTP http://127.0.0.1:{port}."
+                    );
+                    render_instructions_expander(
+                        ui,
+                        pal,
+                        &mut state.expanded_cred_instructions,
+                        CredSection::CloudflareNamed,
+                        "Cómo obtener el token de Cloudflare Named Tunnel",
+                        &[
+                            "1. Entra a one.dash.cloudflare.com → Networks → Tunnels → Create a tunnel.",
+                            "2. Selecciona Cloudflared, asigna un nombre y copia el token del comando (empieza por eyJ...).",
+                            &step3,
+                            "4. Pega el token y tu dominio arriba; se guardan cifrados automáticamente.",
+                        ],
+                        Some(("one.dash.cloudflare.com", "https://one.dash.cloudflare.com")),
+                    );
                 });
             }
 
@@ -1633,6 +1749,22 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                             }
                         }
                     });
+                    ui.add_space(8.0);
+                    render_cf_worker_copy_js_btn(state, ui, pal);
+                    render_instructions_expander(
+                        ui,
+                        pal,
+                        &mut state.expanded_cred_instructions,
+                        CredSection::CloudflareWorkers,
+                        "Cómo exponer con Cloudflare Worker + Tailscale Funnel",
+                        &[
+                            "1. Entra a dash.cloudflare.com → Build → Compute → Workers & Pages.",
+                            "2. Pulsa '+ Create application' → 'Start with Hello World!', ponle un nombre y pulsa Deploy.",
+                            "3. Pulsa 'Edit code', reemplaza el código por el script copiado arriba (revisa :8443 o :443) y pulsa Deploy.",
+                            "4. Copia tu URL *.workers.dev y pégala arriba.",
+                        ],
+                        Some(("dash.cloudflare.com", "https://dash.cloudflare.com")),
+                    );
                 });
             }
 
@@ -1697,6 +1829,23 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                     {
                         state.config.save();
                     }
+                    render_instructions_expander(
+                        ui,
+                        pal,
+                        &mut state.expanded_cred_instructions,
+                        CredSection::TailscaleMultiNode,
+                        "Cómo usar Tailscale Multi-Nodo con Docker",
+                        &[
+                            "1. En login.tailscale.com/admin/settings/keys genera una Auth Key (marca Reusable o Ephemeral).",
+                            "2. Pega la Auth Key arriba y elige un Hostname único (p. ej. mcp-equipo-a).",
+                            "3. Asegúrate de tener Docker Desktop abierto; el contenedor levanta su propio dominio .ts.net.",
+                            "4. Cada contenedor tiene su propio hostname .ts.net sin chocar con FxckMcp ni otros nodos.",
+                        ],
+                        Some((
+                            "login.tailscale.com/admin/settings/keys",
+                            "https://login.tailscale.com/admin/settings/keys",
+                        )),
+                    );
                 });
             }
 
@@ -1742,6 +1891,20 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                         }
                         TokenRowAction::None => {}
                     }
+                    render_instructions_expander(
+                        ui,
+                        pal,
+                        &mut state.expanded_cred_instructions,
+                        CredSection::Ngrok,
+                        "Cómo obtener tu Authtoken de ngrok",
+                        &[
+                            "1. Inicia sesión o crea una cuenta gratuita en dashboard.ngrok.com.",
+                            "2. Abre la sección 'Your Authtoken' en el menú lateral y copia el token.",
+                            "3. Pégalo arriba (se guarda cifrado automáticamente).",
+                            "4. Con el token configurado ya podrás iniciar y exponer el túnel con ngrok.",
+                        ],
+                        Some(("dashboard.ngrok.com", "https://dashboard.ngrok.com")),
+                    );
                 });
             }
 
@@ -1787,6 +1950,19 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                         }
                         TokenRowAction::None => {}
                     }
+                    render_instructions_expander(
+                        ui,
+                        pal,
+                        &mut state.expanded_cred_instructions,
+                        CredSection::Pinggy,
+                        "Cómo obtener un Token de Pinggy (opcional)",
+                        &[
+                            "1. Entra a dashboard.pinggy.io e inicia sesión en tu cuenta.",
+                            "2. Copia tu Access Token si tienes un subdominio fijo configurado.",
+                            "3. Pégalo arriba; si lo dejas vacío, Pinggy funcionará igualmente con una URL temporal.",
+                        ],
+                        Some(("dashboard.pinggy.io", "https://dashboard.pinggy.io")),
+                    );
                 });
             }
         });
