@@ -1,4 +1,5 @@
 mod overview;
+mod sync;
 mod tree;
 mod users;
 
@@ -12,6 +13,7 @@ use egui::{
     Vec2,
 };
 use overview::{render_right_overview, render_right_settings};
+use sync::{render_right_sync, render_right_sync_settings};
 use tree::render_right_tree;
 use users::{render_right_edit_global, render_right_edit_user, render_right_users};
 
@@ -425,6 +427,10 @@ fn render_shares_right(
         ShareRightView::EditGlobal => render_right_edit_global(state, ui, pal, &sel_id, &share),
         ShareRightView::EditUser => render_right_edit_user(state, ui, pal, &sel_id),
         ShareRightView::Tree => render_right_tree(state, ui, pal, &sel_id, &share),
+        ShareRightView::Sync => render_right_sync(state, ctx, ui, pal, &sel_id, &share),
+        ShareRightView::SyncSettings => {
+            render_right_sync_settings(state, ui, pal, &sel_id, &share)
+        }
     }
 }
 

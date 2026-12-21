@@ -96,6 +96,20 @@ pub struct SharedFolder {
     pub no_download_paths: HashSet<String>,
     #[serde(default)]
     pub passwords: Vec<AccessProfile>,
+    #[serde(default)]
+    pub sync_enabled: bool,
+    #[serde(default)]
+    pub sync_token: String,
+    #[serde(default = "default_true")]
+    pub sync_read_only: bool,
+    #[serde(default)]
+    pub sync_require_password: bool,
+    #[serde(default)]
+    pub sync_password: String,
+    #[serde(default)]
+    pub sync_hidden_paths: HashSet<String>,
+    #[serde(default)]
+    pub sync_unhidden_paths: HashSet<String>,
     #[serde(skip)]
     pub req_count: u64,
 }
@@ -231,6 +245,32 @@ impl SharedFolder {
             }
         }
         true
+    }
+
+    pub fn sync_has_password(&self) -> bool {
+        self.sync_require_password && !self.sync_password.trim().is_empty()
+    }
+
+    pub fn is_sync_hidden_effective(&self, rel_posix: &str, is_excluded_default: bool) -> bool {
+        if rel_posix.is_empty() {
+            return false;
+        }
+        if matches_path_or_ancestor(&self.sync_hidden_paths, rel_posix) {
+            return true;
+        }
+        if is_excluded_default {
+            return !matches_path_or_ancestor(&self.sync_unhidden_paths, rel_posix);
+        }
+        false
+    }
+
+    pub fn is_sync_path_hidden(&self, root: &Path, path: &Path, rules: &ScanRules) -> bool {
+        let rel = to_posix_rel(root, path);
+        if rel.is_empty() {
+            return false;
+        }
+        let is_excl = rules.is_ignored_path(root, path);
+        self.is_sync_hidden_effective(&rel, is_excl)
     }
 }
 

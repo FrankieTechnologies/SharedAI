@@ -289,6 +289,13 @@ fn seed_demo_state(state: &mut AppState) {
                 no_download_paths: guest_no_dl,
             },
         ],
+        sync_enabled: false,
+        sync_token: String::new(),
+        sync_read_only: true,
+        sync_require_password: false,
+        sync_password: String::new(),
+        sync_hidden_paths: HashSet::new(),
+        sync_unhidden_paths: HashSet::new(),
         req_count: 14,
     };
 
@@ -309,6 +316,13 @@ fn seed_demo_state(state: &mut AppState) {
         unhidden_paths: HashSet::new(),
         no_download_paths: HashSet::new(),
         passwords: Vec::new(),
+        sync_enabled: false,
+        sync_token: String::new(),
+        sync_read_only: true,
+        sync_require_password: false,
+        sync_password: String::new(),
+        sync_hidden_paths: HashSet::new(),
+        sync_unhidden_paths: HashSet::new(),
         req_count: 3,
     };
 
@@ -329,6 +343,13 @@ fn seed_demo_state(state: &mut AppState) {
         unhidden_paths: HashSet::new(),
         no_download_paths: HashSet::new(),
         passwords: Vec::new(),
+        sync_enabled: false,
+        sync_token: String::new(),
+        sync_read_only: true,
+        sync_require_password: false,
+        sync_password: String::new(),
+        sync_hidden_paths: HashSet::new(),
+        sync_unhidden_paths: HashSet::new(),
         req_count: 0,
     };
 

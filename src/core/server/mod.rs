@@ -4,6 +4,7 @@ mod templates;
 use crate::core::mcp::{mcp_router, McpRegistry, McpRuntimeState};
 use crate::core::scanner::ScanRules;
 use crate::core::shares::{AccessProfile, ShareRegistry, SharedFolder};
+use crate::core::sync::{sync_router, SyncServerRuntime};
 use anyhow::{Context, Result};
 use axum::extract::{Form, Path as AxumPath, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -68,6 +69,7 @@ pub async fn start_server(
     rules: Arc<RwLock<ScanRules>>,
     mcp_profiles: McpRegistry,
     mcp_runtime: Arc<McpRuntimeState>,
+    sync_runtime: Arc<SyncServerRuntime>,
     log_tx: mpsc::UnboundedSender<ServerLogEvent>,
 ) -> Result<RunningServer> {
     let addr = format!("127.0.0.1:{port}");
@@ -75,6 +77,8 @@ pub async fn start_server(
         .await
         .with_context(|| format!("El puerto {port} ya está en uso o no disponible"))?;
 
+    let shares_for_sync = shares.clone();
+    let rules_for_sync = rules.clone();
     let state = Arc::new(AppState {
         shares,
         rules,
@@ -97,6 +101,12 @@ pub async fn start_server(
         .route("/{session}/{token}/zip/{*rel_path}", get(download_zip_path))
         .route("/{session}/{token}/zip-selected", post(download_zip_selected))
         .with_state(state)
+        .merge(sync_router(
+            shares_for_sync,
+            rules_for_sync,
+            sync_runtime,
+            log_tx.clone(),
+        ))
         .merge(mcp_router(mcp_profiles, mcp_runtime, log_tx.clone()));
 
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();

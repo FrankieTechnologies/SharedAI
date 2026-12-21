@@ -1,5 +1,6 @@
 use super::render_back_header;
 use crate::core::shares::SharedFolder;
+use crate::core::sync::generate_sync_token;
 use crate::core::tunnel::TunnelProvider;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::{AppState, AppTab, ShareRightView};
@@ -207,6 +208,25 @@ pub(super) fn render_right_overview(
     };
     if action_nav_card(ui, pal, w, Icon::KeyRound, "Lista de usuarios", &users_sub) {
         state.share_right_view = ShareRightView::Users;
+    }
+
+    if share.sync_enabled {
+        ui.add_space(8.0);
+        let clients_n = state.sync_server_runtime.client_count(sel_id);
+        let mode_lbl = if share.sync_read_only {
+            "Solo lectura"
+        } else {
+            "Lectura y escritura"
+        };
+        let sync_sub = if clients_n == 0 {
+            format!("{mode_lbl} · Sin dispositivos conectados")
+        } else {
+            format!("{mode_lbl} · {clients_n} equipo(s) conectado(s)")
+        };
+        if action_nav_card(ui, pal, w, Icon::RefreshCw, "Sincronización", &sync_sub) {
+            state.refresh_selected_tree();
+            state.share_right_view = ShareRightView::Sync;
+        }
     }
 
     ui.add_space(8.0);
@@ -618,6 +638,26 @@ pub(super) fn render_right_settings(
                     }
                     state.save_shares_now();
                 }
+            }
+            ui.add_space(8.0);
+            paint_divider(ui, pal);
+            ui.add_space(8.0);
+            if setting_toggle_row(
+                ui,
+                pal,
+                "Sincronización",
+                "Permite sincronizar esta carpeta directamente como disco virtual en otras computadoras.",
+                share.sync_enabled,
+            ) {
+                if let Ok(mut guard) = state.shares.write() {
+                    if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                        sh.sync_enabled = !sh.sync_enabled;
+                        if sh.sync_enabled && sh.sync_token.trim().is_empty() {
+                            sh.sync_token = generate_sync_token();
+                        }
+                    }
+                }
+                state.save_shares_now();
             }
         });
 }

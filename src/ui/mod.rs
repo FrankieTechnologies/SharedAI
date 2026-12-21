@@ -8,6 +8,7 @@ pub mod tab_logs;
 pub mod tab_mcp_create;
 pub mod tab_mcp_profiles;
 pub mod tab_shares;
+pub mod tab_sync;
 pub mod tab_tunnel;
 pub mod theme;
 pub mod tray;
@@ -297,6 +298,8 @@ impl eframe::App for SharedxAiApp {
 
             let need_250 = g.is_server_running()
                 || g.is_tunnel_running()
+                || g.active_sync_count() > 0
+                || g.active_tab == AppTab::Sync
                 || g.gist_busy
                 || g.installing_provider.is_some()
                 || (g.active_tab == AppTab::Shares && g.selected_share_id.is_some())

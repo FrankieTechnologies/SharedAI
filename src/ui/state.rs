@@ -12,6 +12,11 @@ use crate::core::shares::{
     build_interactive_tree, load_shares_on_startup, save_shares, AccessProfile, ShareRegistry,
     SharedFolder, TreeRow,
 };
+use crate::core::sync::drive::pick_free_drive_letter;
+use crate::core::sync::{
+    generate_sync_token, load_sync_mounts, save_sync_mounts, SyncClientManager, SyncMountEntry,
+    SyncMountRegistry, SyncServerRuntime, SyncStatus,
+};
 use crate::core::tunnel::{spawn_tunnel, RunningTunnel, TunnelEvent, TunnelProvider};
 use crate::platform::{is_windows_autostart_enabled, set_windows_autostart};
 use crate::ui::theme::ThemePalette;
@@ -41,10 +46,18 @@ pub enum CredSection {
 pub enum AppTab {
     Tunnel,
     Shares,
+    Sync,
     McpCreate,
     McpProfiles,
     Gist,
     Logs,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncRightView {
+    Overview,
+    Add,
+    History,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +94,8 @@ pub enum ShareRightView {
     EditGlobal,
     EditUser,
     Tree,
+    Sync,
+    SyncSettings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,6 +277,21 @@ pub struct AppState {
     pub log_picker_open: bool,
     pub copied_key: Option<(String, Instant)>,
 
+    // Sync (Emisor y Receptor)
+    pub sync_server_runtime: Arc<SyncServerRuntime>,
+    pub sync_mounts: SyncMountRegistry,
+    pub sync_client_mgr: SyncClientManager,
+    pub selected_sync_id: Option<String>,
+    pub sync_right_view: SyncRightView,
+    pub sync_add_url_buf: String,
+    pub sync_add_token_buf: String,
+    pub sync_add_pass_buf: String,
+    pub sync_add_letter: Option<char>,
+    pub sync_add_error: Option<String>,
+    pub renaming_sync_id: Option<String>,
+    pub rename_sync_buf: String,
+    pub share_sync_pw_buf: String,
+
     // Cache visual y ventana de Opciones
     pub pending_theme_mode: Option<String>,
     pub options_want_focus: bool,
@@ -315,6 +345,16 @@ impl AppState {
             .map(|m| m.id.clone());
         let mcp_profiles: McpRegistry = Arc::new(RwLock::new(loaded_mcp));
         let mcp_runtime = Arc::new(McpRuntimeState::new());
+
+        let sync_server_runtime = Arc::new(SyncServerRuntime::new());
+        let loaded_syncs = load_sync_mounts();
+        let initial_sync_id = loaded_syncs
+            .iter()
+            .find(|m| m.active)
+            .or_else(|| loaded_syncs.first())
+            .map(|m| m.id.clone());
+        let sync_mounts: SyncMountRegistry = Arc::new(RwLock::new(loaded_syncs));
+        let sync_client_mgr = SyncClientManager::new(rt.clone(), sync_mounts.clone());
 
         let autostart_enabled =
             is_windows_autostart_enabled(AUTOSTART_REG_NAME) || config.autostart_with_windows;
@@ -460,6 +500,19 @@ impl AppState {
             log_entity_filter: None,
             log_picker_open: false,
             copied_key: None,
+            sync_server_runtime,
+            sync_mounts,
+            sync_client_mgr,
+            selected_sync_id: initial_sync_id,
+            sync_right_view: SyncRightView::Overview,
+            sync_add_url_buf: String::new(),
+            sync_add_token_buf: String::new(),
+            sync_add_pass_buf: String::new(),
+            sync_add_letter: pick_free_drive_letter(),
+            sync_add_error: None,
+            renaming_sync_id: None,
+            rename_sync_buf: String::new(),
+            share_sync_pw_buf: String::new(),
             pending_theme_mode: None,
             options_want_focus: false,
             options_reveal_frames: 0,
@@ -476,6 +529,7 @@ impl AppState {
         if state.selected_share_id.is_some() {
             state.refresh_selected_tree();
         }
+        state.sync_client_mgr.start_all_active();
         // Si hay carpetas o perfiles MCP con auto_start activado, levantar automáticamente
         // el servidor HTTP y el túnel usando el último proveedor estable que funcionó.
         if any_auto_start {
@@ -668,6 +722,13 @@ impl AppState {
                 unhidden_paths: HashSet::new(),
                 no_download_paths: HashSet::new(),
                 passwords: Vec::new(),
+                sync_enabled: false,
+                sync_token: String::new(),
+                sync_read_only: true,
+                sync_require_password: false,
+                sync_password: String::new(),
+                sync_hidden_paths: HashSet::new(),
+                sync_unhidden_paths: HashSet::new(),
                 req_count: 0,
             });
         }
@@ -925,12 +986,14 @@ impl AppState {
             let rules = self.shared_rules.clone();
             let mcp_profiles = self.mcp_profiles.clone();
             let mcp_runtime = self.mcp_runtime.clone();
+            let sync_runtime = self.sync_server_runtime.clone();
             match self.rt.block_on(start_server(
                 port,
                 shares,
                 rules,
                 mcp_profiles,
                 mcp_runtime,
+                sync_runtime,
                 tx,
             )) {
                 Ok(srv) => {
@@ -1485,5 +1548,142 @@ impl AppState {
         let endpoint = format!("{base}{}", profile.endpoint_path());
         let panel_local = format!("{local_base}{}", profile.panel_path());
         (endpoint, panel_local, is_public)
+    }
+
+    pub fn active_sync_count(&self) -> usize {
+        self.sync_mounts
+            .read()
+            .map(|g| g.iter().filter(|m| m.active).count())
+            .unwrap_or(0)
+    }
+
+    pub fn save_sync_mounts_now(&self) {
+        if let Ok(guard) = self.sync_mounts.read() {
+            save_sync_mounts(&guard);
+        }
+    }
+
+    pub fn add_sync_mount_from_form(&mut self) -> Result<String, String> {
+        let url = self.sync_add_url_buf.trim().to_string();
+        let token = self.sync_add_token_buf.trim().to_string();
+        let password = self.sync_add_pass_buf.trim().to_string();
+        if url.is_empty() || (!url.starts_with("http://") && !url.starts_with("https://")) {
+            return Err("Ingresa un enlace válido (http:// o https://).".to_string());
+        }
+        if token.is_empty() {
+            return Err("Ingresa el Token de sincronización.".to_string());
+        }
+
+        let id = generate_uuid_v4();
+        let client_id = generate_uuid_v4();
+        let cache_dir = AppConfig::sync_cache_root().join(&id);
+        let letter = self.sync_add_letter.or_else(pick_free_drive_letter);
+
+        let entry = SyncMountEntry {
+            id: id.clone(),
+            client_id,
+            remote_url: url,
+            sync_token: token,
+            sync_password: password,
+            display_name: "Nuevo Sync".to_string(),
+            drive_letter: letter,
+            cache_dir,
+            active: true,
+            remote_read_only: true,
+            status: Some(SyncStatus::Connecting),
+            last_sync: None,
+            file_count: 0,
+            cache_bytes: 0,
+            transfers: Vec::new(),
+        };
+
+        {
+            let mut guard = self.sync_mounts.write().unwrap_or_else(|e| e.into_inner());
+            guard.insert(0, entry);
+        }
+        self.save_sync_mounts_now();
+        self.sync_client_mgr.start_mount(&id);
+
+        self.selected_sync_id = Some(id.clone());
+        self.sync_right_view = SyncRightView::Overview;
+        self.sync_add_url_buf.clear();
+        self.sync_add_token_buf.clear();
+        self.sync_add_pass_buf.clear();
+        self.sync_add_letter = pick_free_drive_letter();
+        self.sync_add_error = None;
+        Ok(id)
+    }
+
+    pub fn set_sync_mount_active(&mut self, id: &str, active: bool) {
+        if let Ok(mut guard) = self.sync_mounts.write() {
+            if let Some(m) = guard.iter_mut().find(|x| x.id == id) {
+                m.active = active;
+                if !active {
+                    m.status = Some(SyncStatus::Paused);
+                } else {
+                    m.status = Some(SyncStatus::Connecting);
+                }
+            }
+        }
+        self.save_sync_mounts_now();
+        if active {
+            self.sync_client_mgr.start_mount(id);
+        } else {
+            self.sync_client_mgr.stop_mount(id);
+        }
+    }
+
+    pub fn rename_sync_mount(&mut self, id: &str, new_name: &str) {
+        let trimmed = new_name.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if let Ok(mut guard) = self.sync_mounts.write() {
+            if let Some(m) = guard.iter_mut().find(|x| x.id == id) {
+                m.display_name = trimmed.to_string();
+            }
+        }
+        self.save_sync_mounts_now();
+        self.sync_client_mgr.update_drive_label(id, trimmed);
+    }
+
+    pub fn remove_sync_mount(&mut self, id: &str) {
+        self.sync_client_mgr.stop_mount(id);
+        let cache_to_remove = {
+            let mut guard = self.sync_mounts.write().unwrap_or_else(|e| e.into_inner());
+            let dir = guard
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.cache_dir.clone());
+            guard.retain(|m| m.id != id);
+            dir
+        };
+        self.save_sync_mounts_now();
+        if let Some(dir) = cache_to_remove {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        if self.selected_sync_id.as_deref() == Some(id) {
+            self.selected_sync_id = self
+                .sync_mounts
+                .read()
+                .ok()
+                .and_then(|g| g.first().map(|m| m.id.clone()));
+            self.sync_right_view = SyncRightView::Overview;
+        }
+    }
+
+    pub fn regenerate_share_sync_token(&mut self, share_id: &str) {
+        let new_tok = generate_sync_token();
+        if let Ok(mut guard) = self.shares.write() {
+            if let Some(sh) = guard.iter_mut().find(|s| s.id == share_id) {
+                sh.sync_token = new_tok;
+            }
+        }
+        self.sync_server_runtime.clear_clients_for_share(share_id);
+        self.save_shares_now();
+        self.push_log(
+            LogSource::Server,
+            "Token de sincronización regenerado; todos los dispositivos previos fueron desconectados.",
+        );
     }
 }

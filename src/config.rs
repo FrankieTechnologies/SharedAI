@@ -45,6 +45,7 @@ pub const DEFAULT_IGNORED_FILES: &[&str] = &[
     "gists_bundles.json",
     "shares.json",
     "mcp_profiles.json",
+    "sync_mounts.json",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -163,6 +164,20 @@ impl AppConfig {
 
     pub fn mcp_profiles_path() -> PathBuf {
         Self::base_dir().join("mcp_profiles.json")
+    }
+
+    pub fn sync_mounts_path() -> PathBuf {
+        Self::base_dir().join("sync_mounts.json")
+    }
+
+    pub fn sync_cache_root() -> PathBuf {
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+            PathBuf::from(local_app_data)
+                .join("SharedxAI")
+                .join("sync_cache")
+        } else {
+            Self::base_dir().join("sync_cache")
+        }
     }
 
     pub fn token_path() -> PathBuf {

@@ -7,6 +7,7 @@
 gists_bundles.json
 shares.json
 mcp_profiles.json
+sync_mounts.json
 config.json
 *.log
 

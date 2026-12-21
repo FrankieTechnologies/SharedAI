@@ -8,6 +8,7 @@ use crate::ui::tab_logs::render_logs_tab;
 use crate::ui::tab_mcp_create::render_mcp_create_tab;
 use crate::ui::tab_mcp_profiles::render_mcp_profiles_tab;
 use crate::ui::tab_shares::render_shares_tab;
+use crate::ui::tab_sync::render_sync_tab;
 use crate::ui::tab_tunnel::render_tunnel_tab;
 use crate::ui::theme::{sync_ui_visuals, ThemePalette};
 use crate::ui::widgets::{paint_chrome_btn, paint_pill};
@@ -31,7 +32,7 @@ struct NavItem {
     label: &'static str,
 }
 
-const NAV_ITEMS: [NavItem; 6] = [
+const NAV_ITEMS: [NavItem; 7] = [
     NavItem {
         tab: AppTab::Tunnel,
         icon: NavIcon::Custom(CustomIcon::FolderNetwork),
@@ -41,6 +42,11 @@ const NAV_ITEMS: [NavItem; 6] = [
         tab: AppTab::Shares,
         icon: NavIcon::Custom(CustomIcon::BookBookmark),
         label: "Compartidos",
+    },
+    NavItem {
+        tab: AppTab::Sync,
+        icon: NavIcon::Lucide(Icon::RefreshCw),
+        label: "Sync",
     },
     NavItem {
         tab: AppTab::McpCreate,
@@ -100,6 +106,7 @@ pub fn render_main_viewport(
                         match state.active_tab {
                             AppTab::Tunnel => render_tunnel_tab(state, ctx, ui, &pal),
                             AppTab::Shares => render_shares_tab(state, ctx, ui, &pal),
+                            AppTab::Sync => render_sync_tab(state, ctx, ui, &pal),
                             AppTab::McpCreate => render_mcp_create_tab(state, ctx, ui, &pal),
                             AppTab::McpProfiles => render_mcp_profiles_tab(state, ctx, ui, &pal),
                             AppTab::Gist => render_gist_tab(state, ctx, ui, &pal),
@@ -373,6 +380,7 @@ fn render_sidebar_overlay(
     }
 
     let shares_count = state.active_shares_count();
+    let sync_count = state.active_sync_count();
     let mcp_count = state.active_mcp_count();
 
     egui::Area::new(Id::unique("sharedxai_sidebar_overlay"))
@@ -510,6 +518,13 @@ fn render_sidebar_overlay(
                                 Pos2::new(icon_center.x + 9.0, icon_center.y - 8.0),
                                 3.5,
                                 pal.accent,
+                            );
+                        }
+                        if item.tab == AppTab::Sync && sync_count > 0 {
+                            ui.painter().circle_filled(
+                                Pos2::new(icon_center.x + 9.0, icon_center.y - 8.0),
+                                3.5,
+                                pal.led_green,
                             );
                         }
                         if item.tab == AppTab::McpProfiles && mcp_count > 0 {
