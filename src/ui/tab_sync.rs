@@ -857,6 +857,9 @@ fn render_sync_overview(
     ui.add_space(10.0);
 
     // Detalles de caché y estado
+    let mut new_cache_dir_to_apply: Option<std::path::PathBuf> = None;
+    let is_editing_cache = state.editing_sync_cache_id.as_deref() == Some(mount.id.as_str());
+
     egui::Frame::new()
         .fill(pal.surface_elevated)
         .stroke(Stroke::new(1.0, pal.outline))
@@ -892,7 +895,163 @@ fn render_sync_overview(
                     .font(FontId::monospace(10.5))
                     .color(pal.on_surface_muted),
             );
+
+            ui.add_space(6.0);
+            paint_divider(ui, pal);
+            ui.add_space(6.0);
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Ruta del caché")
+                        .size(11.0)
+                        .color(pal.on_surface_muted),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let (pick_r, pick_resp) =
+                        ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                    if pick_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        ui.painter()
+                            .rect_filled(pick_r, CornerRadius::same(5), pal.surface);
+                    }
+                    paint_glyph(
+                        ui.painter(),
+                        pick_r.center(),
+                        Icon::FolderOpen,
+                        13.0,
+                        if pick_resp.hovered() {
+                            pal.accent
+                        } else {
+                            pal.on_surface_muted
+                        },
+                    );
+                    if pick_resp
+                        .on_hover_text("Elegir carpeta de caché")
+                        .clicked()
+                    {
+                        let mut dlg = rfd::FileDialog::new();
+                        if mount.cache_dir.exists() {
+                            dlg = dlg.set_directory(&mount.cache_dir);
+                        }
+                        if let Some(dir) = dlg.pick_folder() {
+                            new_cache_dir_to_apply = Some(dir);
+                            state.editing_sync_cache_id = None;
+                        }
+                    }
+
+                    if !is_editing_cache {
+                        let (ed_r, ed_resp) =
+                            ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                        if ed_resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            ui.painter()
+                                .rect_filled(ed_r, CornerRadius::same(5), pal.surface);
+                        }
+                        paint_glyph(
+                            ui.painter(),
+                            ed_r.center(),
+                            Icon::Pencil,
+                            12.5,
+                            if ed_resp.hovered() {
+                                pal.on_surface
+                            } else {
+                                pal.on_surface_muted
+                            },
+                        );
+                        if ed_resp
+                            .on_hover_text("Editar ruta manualmente")
+                            .clicked()
+                        {
+                            state.editing_sync_cache_id = Some(mount.id.clone());
+                            state.edit_sync_cache_buf = mount.cache_dir.display().to_string();
+                        }
+                    }
+                });
+            });
+
+            ui.add_space(3.0);
+            if is_editing_cache {
+                let mut commit = false;
+                let mut cancel = false;
+                let cw = ui.available_width();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let inp_w = (cw - 56.0).max(80.0);
+                    let resp = styled_singleline_input(
+                        ui,
+                        pal,
+                        &mut state.edit_sync_cache_buf,
+                        inp_w,
+                        24.0,
+                        "Ruta del caché",
+                    );
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        commit = true;
+                    }
+                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        cancel = true;
+                    }
+
+                    let (ok_r, ok_resp) =
+                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                    if ok_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.painter()
+                        .rect_filled(ok_r, CornerRadius::same(5), pal.accent);
+                    paint_glyph(ui.painter(), ok_r.center(), Icon::Check, 13.0, pal.on_accent);
+                    if ok_resp.on_hover_text("Guardar ruta").clicked() {
+                        commit = true;
+                    }
+
+                    let (cx_r, cx_resp) =
+                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                    if cx_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.painter()
+                        .rect_filled(cx_r, CornerRadius::same(5), pal.surface);
+                    paint_glyph(
+                        ui.painter(),
+                        cx_r.center(),
+                        Icon::X,
+                        13.0,
+                        pal.on_surface_muted,
+                    );
+                    if cx_resp.on_hover_text("Cancelar").clicked() {
+                        cancel = true;
+                    }
+                });
+                if commit {
+                    let trimmed = state.edit_sync_cache_buf.trim().to_string();
+                    if !trimmed.is_empty() {
+                        new_cache_dir_to_apply = Some(std::path::PathBuf::from(trimmed));
+                    }
+                    state.editing_sync_cache_id = None;
+                } else if cancel {
+                    state.editing_sync_cache_id = None;
+                }
+            } else {
+                let cache_full = mount.cache_dir.display().to_string();
+                let cache_trunc = truncate_text_to_width(
+                    ui.painter(),
+                    &cache_full,
+                    FontId::monospace(10.5),
+                    (ui.available_width() - 4.0).max(60.0),
+                );
+                ui.label(
+                    RichText::new(cache_trunc)
+                        .font(FontId::monospace(10.5))
+                        .color(pal.on_surface),
+                )
+                .on_hover_text(cache_full);
+            }
         });
+
+    if let Some(new_dir) = new_cache_dir_to_apply {
+        state.update_sync_mount_cache_dir(&mount.id, new_dir);
+    }
 
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
         if primary_cta_btn(ui, pal, Icon::FolderOpen, "Abrir disco en Explorador", true) {

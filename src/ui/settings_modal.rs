@@ -660,6 +660,77 @@ fn render_system_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePal
                 state.config.save();
             }
         });
+
+    ui.add_space(16.0);
+    section_header(ui, pal, "CACHÉ DE SINCRONIZACIÓN");
+    egui::Frame::new()
+        .fill(pal.surface_elevated)
+        .stroke(Stroke::new(1.0, pal.outline))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(
+                RichText::new("Ruta por defecto del caché de Sync")
+                    .font(semibold(12.5))
+                    .color(pal.on_surface),
+            );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(
+                    "Carpeta base donde se guardará el caché local de los nuevos discos sincronizados.",
+                )
+                .size(11.0)
+                .color(pal.on_surface_muted),
+            );
+            ui.add_space(8.0);
+
+            let has_custom = !state.config.sync_cache_dir.trim().is_empty();
+            let default_hint = AppConfig::sync_cache_root().display().to_string();
+            let btns_w = if has_custom { 72.0 } else { 36.0 };
+            let inp_w = (ui.available_width() - btns_w).max(160.0);
+
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if styled_singleline_input(
+                    ui,
+                    pal,
+                    &mut state.config.sync_cache_dir,
+                    inp_w,
+                    26.0,
+                    &default_hint,
+                )
+                .changed()
+                {
+                    state.config.save();
+                }
+
+                if accent_icon_btn(ui, pal, Icon::FolderOpen, "Elegir carpeta", 30.0, 26.0) {
+                    let cur = state.config.resolved_sync_cache_root();
+                    let mut dlg = rfd::FileDialog::new();
+                    if cur.exists() {
+                        dlg = dlg.set_directory(&cur);
+                    }
+                    if let Some(dir) = dlg.pick_folder() {
+                        state.config.sync_cache_dir = dir.display().to_string();
+                        state.config.save();
+                    }
+                }
+
+                if has_custom
+                    && secondary_icon_box_btn(
+                        ui,
+                        pal,
+                        Icon::RotateCcw,
+                        "Restablecer ruta por defecto",
+                        false,
+                    )
+                {
+                    state.config.sync_cache_dir.clear();
+                    state.config.save();
+                }
+            });
+        });
 }
 
 enum TokenRowAction {

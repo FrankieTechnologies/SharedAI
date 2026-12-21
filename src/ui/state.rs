@@ -290,6 +290,8 @@ pub struct AppState {
     pub sync_add_error: Option<String>,
     pub renaming_sync_id: Option<String>,
     pub rename_sync_buf: String,
+    pub editing_sync_cache_id: Option<String>,
+    pub edit_sync_cache_buf: String,
     pub share_sync_pw_buf: String,
 
     // Cache visual y ventana de Opciones
@@ -512,6 +514,8 @@ impl AppState {
             sync_add_error: None,
             renaming_sync_id: None,
             rename_sync_buf: String::new(),
+            editing_sync_cache_id: None,
+            edit_sync_cache_buf: String::new(),
             share_sync_pw_buf: String::new(),
             pending_theme_mode: None,
             options_want_focus: false,
@@ -1576,7 +1580,7 @@ impl AppState {
 
         let id = generate_uuid_v4();
         let client_id = generate_uuid_v4();
-        let cache_dir = AppConfig::sync_cache_root().join(&id);
+        let cache_dir = self.config.resolved_sync_cache_root().join(&id);
         let letter = self.sync_add_letter.or_else(pick_free_drive_letter);
 
         let entry = SyncMountEntry {
@@ -1645,6 +1649,48 @@ impl AppState {
         }
         self.save_sync_mounts_now();
         self.sync_client_mgr.update_drive_label(id, trimmed);
+    }
+
+    pub fn update_sync_mount_cache_dir(&mut self, id: &str, new_dir: std::path::PathBuf) {
+        if new_dir.as_os_str().is_empty() {
+            return;
+        }
+        let info = self.sync_mounts.read().ok().and_then(|g| {
+            g.iter()
+                .find(|x| x.id == id)
+                .map(|m| (m.cache_dir.clone(), m.active))
+        });
+        let Some((old_dir, was_active)) = info else {
+            return;
+        };
+        if old_dir == new_dir {
+            return;
+        }
+
+        self.sync_client_mgr.stop_mount(id);
+        let _ = std::fs::create_dir_all(&new_dir);
+
+        if let Ok(mut guard) = self.sync_mounts.write() {
+            if let Some(m) = guard.iter_mut().find(|x| x.id == id) {
+                m.cache_dir = new_dir.clone();
+                m.file_count = 0;
+                m.cache_bytes = 0;
+                m.last_sync = None;
+                m.status = Some(if was_active {
+                    SyncStatus::Connecting
+                } else {
+                    SyncStatus::Paused
+                });
+            }
+        }
+        self.save_sync_mounts_now();
+        if was_active {
+            self.sync_client_mgr.start_mount(id);
+        }
+        self.push_log(
+            LogSource::Server,
+            format!("Ruta de caché de Sync actualizada a {}", new_dir.display()),
+        );
     }
 
     pub fn remove_sync_mount(&mut self, id: &str) {

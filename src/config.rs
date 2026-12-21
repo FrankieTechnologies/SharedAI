@@ -83,6 +83,7 @@ pub struct AppConfig {
     pub hidden_tunnel_providers_shared: Vec<String>,
     pub hidden_tunnel_providers_mcp: Vec<String>,
     pub tunnel_provider_order: Vec<String>,
+    pub sync_cache_dir: String,
 }
 
 impl Default for AppConfig {
@@ -114,6 +115,7 @@ impl Default for AppConfig {
             hidden_tunnel_providers_shared: Vec::new(),
             hidden_tunnel_providers_mcp: Vec::new(),
             tunnel_provider_order: Vec::new(),
+            sync_cache_dir: String::new(),
         }
     }
 }
@@ -177,6 +179,15 @@ impl AppConfig {
                 .join("sync_cache")
         } else {
             Self::base_dir().join("sync_cache")
+        }
+    }
+
+    pub fn resolved_sync_cache_root(&self) -> PathBuf {
+        let custom = self.sync_cache_dir.trim();
+        if custom.is_empty() {
+            Self::sync_cache_root()
+        } else {
+            PathBuf::from(custom)
         }
     }
 
