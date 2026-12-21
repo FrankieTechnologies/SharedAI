@@ -46,8 +46,8 @@ pub fn render_sync_tab(
                     .inner_margin(Margin::same(14))
                     .show(ui, |ui| {
                         ui.set_min_size(Vec2::new(
-                            (right_w - 30.0).max(200.0),
-                            (col_h - 30.0).max(200.0),
+                            (right_w - 28.0).max(200.0),
+                            (col_h - 28.0).max(200.0),
                         ));
                         render_sync_right(state, ui, pal);
                     });
@@ -89,7 +89,7 @@ fn render_sync_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette)
             .show(ui, |ui| {
                 ui.set_min_size(Vec2::new(
                     ui.available_width(),
-                    (ui.available_height() - 10.0).max(180.0),
+                    ui.available_height().max(180.0),
                 ));
                 ui.vertical_centered(|ui| {
                     ui.add_space(48.0);
@@ -474,31 +474,14 @@ fn render_sync_add_form(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
     );
 
     ui.add_space(10.0);
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Letra del disco virtual:")
-                .size(11.5)
-                .color(pal.on_surface_muted),
-        );
-        let free = available_drive_letters();
-        let cur_lbl = state
-            .sync_add_letter
-            .map(|c| format!("{c}:\\"))
-            .unwrap_or_else(|| "Auto".to_string());
-        egui::ComboBox::from_id_salt("sync_drive_letter_cb")
-            .selected_text(cur_lbl)
-            .width(74.0)
-            .show_ui(ui, |ui| {
-                for ch in free.into_iter().take(12) {
-                    if ui
-                        .selectable_label(state.sync_add_letter == Some(ch), format!("{ch}:\\"))
-                        .clicked()
-                    {
-                        state.sync_add_letter = Some(ch);
-                    }
-                }
-            });
-    });
+    ui.label(
+        RichText::new("Letra del disco virtual")
+            .size(11.5)
+            .color(pal.on_surface_muted),
+    );
+    ui.add_space(4.0);
+    let free = available_drive_letters();
+    render_drive_letter_select(ui, pal, w, &mut state.sync_add_letter, &free);
 
     if let Some(ref err) = state.sync_add_error {
         ui.add_space(8.0);
@@ -512,6 +495,217 @@ fn render_sync_add_form(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
             }
         }
     });
+}
+
+/// Selector de letra de disco virtual estilizado igual que el selector de país de RenderCV Studio.
+fn render_drive_letter_select(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    width: f32,
+    selected: &mut Option<char>,
+    free: &[char],
+) {
+    let menu_id = ui.make_persistent_id("sync_drive_letter_select_menu");
+    let open_id = menu_id.with("open");
+    let mut is_open = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
+
+    let (trigger_rect, trigger_resp) =
+        ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::click());
+    let hovered = trigger_resp.hovered();
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    let mut just_toggled = false;
+    if trigger_resp.clicked() {
+        is_open = !is_open;
+        just_toggled = true;
+    }
+
+    let stroke_col = if is_open {
+        pal.accent
+    } else if hovered {
+        pal.outline_variant
+    } else {
+        pal.outline
+    };
+    ui.painter().rect(
+        trigger_rect,
+        CornerRadius::same(8),
+        pal.surface,
+        Stroke::new(1.0, stroke_col),
+        StrokeKind::Inside,
+    );
+
+    let cy = trigger_rect.center().y;
+    paint_glyph(
+        ui.painter(),
+        Pos2::new(trigger_rect.left() + 16.0, cy),
+        Icon::HardDrive,
+        14.0,
+        if is_open {
+            pal.accent
+        } else {
+            pal.on_surface_muted
+        },
+    );
+
+    let cur_lbl = selected
+        .map(|c| format!("{c}:\\"))
+        .unwrap_or_else(|| "Auto".to_string());
+    ui.painter().text(
+        Pos2::new(trigger_rect.left() + 30.0, cy),
+        egui::Align2::LEFT_CENTER,
+        cur_lbl,
+        FontId::monospace(12.0),
+        pal.on_surface,
+    );
+
+    paint_glyph(
+        ui.painter(),
+        Pos2::new(trigger_rect.right() - 14.0, cy),
+        if is_open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        },
+        14.0,
+        pal.on_surface_muted,
+    );
+
+    if is_open {
+        let screen = ui.ctx().content_rect();
+        let row_h = 30.0;
+        let visible_items: Vec<char> = free.iter().copied().take(12).collect();
+        let max_list_h = 200.0;
+        let list_h = if visible_items.is_empty() {
+            row_h
+        } else {
+            (visible_items.len() as f32 * (row_h + 2.0)).min(max_list_h)
+        };
+        let popup_h = list_h + 12.0;
+        let popup_w = width.max(160.0);
+
+        let space_below = screen.bottom() - trigger_rect.bottom() - 8.0;
+        let popup_y = if space_below >= popup_h || space_below >= 120.0 {
+            trigger_rect.bottom() + 4.0
+        } else {
+            (trigger_rect.top() - popup_h - 4.0).max(screen.top() + 8.0)
+        };
+        let popup_x = trigger_rect
+            .left()
+            .min(screen.right() - popup_w - 8.0)
+            .max(screen.left() + 8.0);
+
+        let area_resp = egui::Area::new(menu_id)
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(popup_x, popup_y))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(pal.surface_card)
+                    .stroke(Stroke::new(1.0, pal.outline_variant))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::same(6))
+                    .show(ui, |ui| {
+                        let inner_w = (popup_w - 12.0).max(120.0);
+                        ui.set_min_width(inner_w);
+                        ui.set_max_width(inner_w);
+
+                        if visible_items.is_empty() {
+                            ui.label(
+                                RichText::new("Sin letras disponibles")
+                                    .size(11.5)
+                                    .color(pal.on_surface_muted),
+                            );
+                            return;
+                        }
+
+                        egui::ScrollArea::vertical()
+                            .id_salt("sync_drive_letter_scroll")
+                            .max_height(max_list_h)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                let row_w = ui.available_width();
+                                for ch in visible_items {
+                                    let is_sel = *selected == Some(ch);
+                                    let (rr, rresp) = ui.allocate_exact_size(
+                                        Vec2::new(row_w, row_h),
+                                        Sense::click(),
+                                    );
+                                    let r_hov = rresp.hovered();
+                                    if r_hov {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+
+                                    let bg = if is_sel {
+                                        pal.accent_soft
+                                    } else if r_hov {
+                                        pal.surface_elevated
+                                    } else {
+                                        Color32::TRANSPARENT
+                                    };
+                                    if bg != Color32::TRANSPARENT {
+                                        ui.painter().rect_filled(rr, CornerRadius::same(7), bg);
+                                    }
+
+                                    let rcy = rr.center().y;
+                                    paint_glyph(
+                                        ui.painter(),
+                                        Pos2::new(rr.left() + 14.0, rcy),
+                                        Icon::HardDrive,
+                                        13.5,
+                                        if is_sel {
+                                            pal.accent_on_soft
+                                        } else {
+                                            pal.on_surface_muted
+                                        },
+                                    );
+                                    ui.painter().text(
+                                        Pos2::new(rr.left() + 28.0, rcy),
+                                        egui::Align2::LEFT_CENTER,
+                                        format!("{ch}:\\"),
+                                        FontId::monospace(12.0),
+                                        if is_sel {
+                                            pal.accent_on_soft
+                                        } else {
+                                            pal.on_surface
+                                        },
+                                    );
+                                    if is_sel {
+                                        paint_glyph(
+                                            ui.painter(),
+                                            Pos2::new(rr.right() - 14.0, rcy),
+                                            Icon::Check,
+                                            13.5,
+                                            pal.accent,
+                                        );
+                                    }
+
+                                    if rresp.clicked() {
+                                        *selected = Some(ch);
+                                        is_open = false;
+                                    }
+                                }
+                            });
+                    });
+            });
+
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            is_open = false;
+        } else if !just_toggled && is_open && ui.input(|i| i.pointer.any_pressed()) {
+            let pointer_pos = ui.input(|i| i.pointer.interact_pos());
+            if let Some(p) = pointer_pos {
+                if !area_resp.response.rect.contains(p) && !trigger_rect.contains(p) {
+                    is_open = false;
+                }
+            }
+        }
+    }
+
+    ui.ctx().data_mut(|d| d.insert_temp(open_id, is_open));
 }
 
 fn render_sync_overview(

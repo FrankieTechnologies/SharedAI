@@ -4,8 +4,8 @@ use crate::ui::icons::{file_tree_icon, paint_glyph, semibold, Icon};
 use crate::ui::state::{AppState, ShareRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
-    info_copy_tile_w, paint_divider, paint_status_badge, secondary_btn, setting_toggle_row,
-    small_danger_btn, styled_password_input, truncate_text_to_width,
+    paint_divider, paint_status_badge, setting_toggle_row, small_danger_btn,
+    styled_password_input, truncate_text_to_width,
 };
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
@@ -82,9 +82,9 @@ pub(super) fn render_right_sync(
     ui.add_space(8.0);
     let w = ui.available_width();
 
-    // Bloque superior para copiar el Token de sincronización
+    // Bloque superior para copiar o regenerar el Token de sincronización
     let tok_key = format!("sync_tok_{sel_id}");
-    if info_copy_tile_w(
+    match sync_token_tile_w(
         ui,
         pal,
         w,
@@ -92,7 +92,13 @@ pub(super) fn render_right_sync(
         &share.sync_token,
         state.is_copied(&tok_key),
     ) {
-        state.copy_text(ctx, &tok_key, &share.sync_token);
+        SyncTokenTileAction::Copy => {
+            state.copy_text(ctx, &tok_key, &share.sync_token);
+        }
+        SyncTokenTileAction::Regenerate => {
+            state.regenerate_share_sync_token(sel_id);
+        }
+        SyncTokenTileAction::None => {}
     }
 
     ui.add_space(10.0);
@@ -349,7 +355,6 @@ pub(super) fn render_right_sync_settings(
 
     ui.add_space(8.0);
     let mut revoke_client_id: Option<String> = None;
-    let mut regen_token = false;
 
     egui::ScrollArea::vertical()
         .id_salt("share_sync_settings_scroll")
@@ -420,16 +425,6 @@ pub(super) fn render_right_sync_settings(
                             state.save_shares_now();
                         }
                     }
-
-                    ui.add_space(10.0);
-                    if secondary_btn(
-                        ui,
-                        pal,
-                        Icon::RotateCw,
-                        "Regenerar token (desconecta todos los equipos)",
-                    ) {
-                        regen_token = true;
-                    }
                 });
 
             ui.add_space(12.0);
@@ -493,11 +488,132 @@ pub(super) fn render_right_sync_settings(
                 });
         });
 
-    if regen_token {
-        state.regenerate_share_sync_token(sel_id);
-    }
     if let Some(cid) = revoke_client_id {
         state.sync_server_runtime.revoke_client(sel_id, &cid);
     }
     let _ = Color32::TRANSPARENT;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SyncTokenTileAction {
+    None,
+    Copy,
+    Regenerate,
+}
+
+/// Tarjeta del token de sincronización con botón de regenerar (solo icono) a la izquierda de copiar.
+fn sync_token_tile_w(
+    ui: &mut egui::Ui,
+    pal: &ThemePalette,
+    w: f32,
+    label: &str,
+    value: &str,
+    copied: bool,
+) -> SyncTokenTileAction {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 50.0), Sense::click());
+
+    let btn_sz = Vec2::splat(24.0);
+    let copy_r = Rect::from_center_size(Pos2::new(r.right() - 18.0, r.top() + 31.0), btn_sz);
+    let regen_r = Rect::from_center_size(Pos2::new(r.right() - 46.0, r.top() + 31.0), btn_sz);
+
+    let pointer_pos = ui.input(|i| i.pointer.hover_pos());
+    let hover_regen = resp.hovered() && pointer_pos.is_some_and(|p| regen_r.contains(p));
+    let hover_copy = resp.hovered() && pointer_pos.is_some_and(|p| copy_r.contains(p));
+
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    ui.painter().rect(
+        r,
+        CornerRadius::same(8),
+        pal.surface_elevated,
+        Stroke::new(
+            1.0,
+            if resp.hovered() {
+                pal.accent_border
+            } else {
+                pal.outline
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        Pos2::new(r.left() + 12.0, r.top() + 8.0),
+        egui::Align2::LEFT_TOP,
+        label,
+        FontId::proportional(11.0),
+        pal.on_surface_muted,
+    );
+    let shown = truncate_text_to_width(
+        ui.painter(),
+        value,
+        FontId::monospace(12.0),
+        (w - 76.0).max(40.0),
+    );
+    ui.painter().text(
+        Pos2::new(r.left() + 12.0, r.top() + 25.0),
+        egui::Align2::LEFT_TOP,
+        shown,
+        FontId::monospace(12.0),
+        pal.on_surface,
+    );
+
+    // Botón Regenerar token (solo icono, a la izquierda de Copiar)
+    if hover_regen {
+        ui.painter()
+            .rect_filled(regen_r, CornerRadius::same(6), pal.surface);
+    }
+    paint_glyph(
+        ui.painter(),
+        regen_r.center(),
+        Icon::RotateCw,
+        14.0,
+        if hover_regen {
+            pal.accent
+        } else {
+            pal.on_surface_muted
+        },
+    );
+
+    // Botón Copiar
+    if hover_copy {
+        ui.painter()
+            .rect_filled(copy_r, CornerRadius::same(6), pal.surface);
+    }
+    paint_glyph(
+        ui.painter(),
+        copy_r.center(),
+        if copied {
+            Icon::Check
+        } else {
+            Icon::Copy
+        },
+        14.0,
+        if copied {
+            pal.led_green
+        } else if hover_copy || (resp.hovered() && !hover_regen) {
+            pal.accent
+        } else {
+            pal.on_surface_muted
+        },
+    );
+
+    if hover_regen {
+        resp.clone()
+            .on_hover_text("Regenerar token (desconecta todos los equipos)");
+    } else if hover_copy {
+        resp.clone().on_hover_text("Copiar token");
+    }
+
+    if resp.clicked() {
+        let click_pos = resp.interact_pointer_pos();
+        if click_pos.is_some_and(|p| regen_r.contains(p)) {
+            SyncTokenTileAction::Regenerate
+        } else {
+            SyncTokenTileAction::Copy
+        }
+    } else {
+        SyncTokenTileAction::None
+    }
 }
