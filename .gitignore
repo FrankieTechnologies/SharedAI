@@ -16,3 +16,9 @@ legacy-python/__pycache__/
 legacy-python/*.pyc
 .venv/
 venv/
+
+# Diseno y recursos fuente locales
+images/
+*.af
+*.aftemplate
+*.af~lock~
