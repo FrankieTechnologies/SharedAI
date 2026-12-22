@@ -165,7 +165,8 @@ pub struct AppState {
     pub port_buf: String,
     pub session_buf: String,
     pub token_buf: String,
-    pub draft_extra_dirs: Vec<PathBuf>,
+    pub draft_share_dirs: Vec<PathBuf>,
+    pub tunnel_new_share_mode: bool,
     pub cf_named_buf: String,
     pub cf_named_domain_buf: String,
 
@@ -406,7 +407,8 @@ impl AppState {
             port_buf,
             session_buf,
             token_buf,
-            draft_extra_dirs: Vec::new(),
+            draft_share_dirs: Vec::new(),
+            tunnel_new_share_mode: false,
             cf_named_buf,
             cf_named_domain_buf,
             shares,
@@ -786,16 +788,23 @@ impl AppState {
     }
 
     pub fn add_share_from_draft(&mut self) -> Result<String, String> {
-        let folder = PathBuf::from(self.config.last_folder.trim());
-        let extra = self.draft_extra_dirs.clone();
+        let (folder, extra) = if !self.draft_share_dirs.is_empty() {
+            (
+                self.draft_share_dirs[0].clone(),
+                self.draft_share_dirs[1..].to_vec(),
+            )
+        } else {
+            (PathBuf::from(self.config.last_folder.trim()), Vec::new())
+        };
         let session_in = self.session_buf.clone();
         let token_in = self.token_buf.clone();
         let allow_dl = self.config.allow_downloads;
         let res = self.add_share_with_extras(folder, extra, &session_in, &token_in, allow_dl);
         if res.is_ok() {
-            self.draft_extra_dirs.clear();
+            self.draft_share_dirs.clear();
             self.session_buf.clear();
             self.token_buf.clear();
+            self.tunnel_new_share_mode = false;
         }
         res
     }
@@ -987,10 +996,17 @@ impl AppState {
         // Desde la pestaña Túneles, siempre asegura que el borrador configurado en el panel izquierdo
         // se cree o active (incluso si ya había otros compartidos activos).
         if self.active_tab == AppTab::Tunnel {
-            let folder = PathBuf::from(self.config.last_folder.trim());
+            let (folder, raw_extra) = if !self.draft_share_dirs.is_empty() {
+                (
+                    self.draft_share_dirs[0].clone(),
+                    self.draft_share_dirs[1..].to_vec(),
+                )
+            } else {
+                (PathBuf::from(self.config.last_folder.trim()), Vec::new())
+            };
             if folder.exists() && folder.is_dir() {
                 let mut clean_extra: Vec<PathBuf> = Vec::new();
-                for dir in &self.draft_extra_dirs {
+                for dir in &raw_extra {
                     if dir.exists() && dir.is_dir() && *dir != folder && !clean_extra.contains(dir)
                     {
                         clean_extra.push(dir.clone());
@@ -1014,7 +1030,8 @@ impl AppState {
                         }
                     }
                     self.selected_share_id = Some(sid);
-                    self.draft_extra_dirs.clear();
+                    self.draft_share_dirs.clear();
+                    self.tunnel_new_share_mode = false;
                     self.save_shares_now();
                     self.refresh_selected_tree();
                 } else if let Err(e) = self.add_share_from_draft() {
@@ -1218,6 +1235,7 @@ impl AppState {
     }
 
     pub fn stop_all(&mut self) {
+        self.tunnel_new_share_mode = false;
         self.stop_tunnel_only();
         if let Some(mut s) = self.running_server.take() {
             s.stop();

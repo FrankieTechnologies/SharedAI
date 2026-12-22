@@ -86,118 +86,26 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
             ui.set_width(ui.available_width());
             let inner_w = ui.available_width();
 
-            if state.draft_extra_dirs.is_empty() {
-                let folder_txt = if state.config.last_folder.is_empty() {
-                    "Arrastra una carpeta aquí o pulsa Elegir...".to_string()
-                } else {
-                    truncate_text_to_width(
-                        ui.painter(),
-                        &state.config.last_folder,
-                        FontId::monospace(11.5),
-                        inner_w,
-                    )
-                };
-                ui.label(
-                    RichText::new(folder_txt)
-                        .monospace()
-                        .size(11.5)
-                        .color(if state.config.last_folder.is_empty() {
-                            pal.on_surface_muted
-                        } else {
-                            pal.on_surface
-                        }),
-                );
+            let folder_txt = if state.config.last_folder.is_empty() {
+                "Arrastra una carpeta aquí o pulsa Elegir...".to_string()
             } else {
-                let mut remove_primary = false;
-                let mut remove_extra_idx: Option<usize> = None;
-                let row_txt_w = (inner_w - 28.0).max(80.0);
-
-                // Carpeta principal
-                let primary_str = state.config.last_folder.trim().to_string();
-                if !primary_str.is_empty() {
-                    ui.horizontal(|ui| {
-                        let txt = truncate_text_to_width(
-                            ui.painter(),
-                            &primary_str,
-                            FontId::monospace(11.0),
-                            row_txt_w,
-                        );
-                        ui.label(
-                            RichText::new(txt)
-                                .monospace()
-                                .size(11.0)
-                                .color(pal.on_surface),
-                        )
-                        .on_hover_text(&primary_str);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
-                            if resp.hovered() {
-                                ui.painter().rect_filled(r, CornerRadius::same(4), pal.red_soft);
-                            }
-                            paint_glyph(
-                                ui.painter(),
-                                r.center(),
-                                Icon::X,
-                                11.0,
-                                if resp.hovered() { pal.red_disconnect } else { pal.on_surface_muted },
-                            );
-                            if resp.on_hover_text("Quitar carpeta").clicked() {
-                                remove_primary = true;
-                            }
-                        });
-                    });
-                }
-
-                // Carpetas adicionales acumuladas para el mismo enlace
-                for (idx, extra) in state.draft_extra_dirs.iter().enumerate() {
-                    let extra_str = extra.display().to_string();
-                    ui.horizontal(|ui| {
-                        let txt = truncate_text_to_width(
-                            ui.painter(),
-                            &extra_str,
-                            FontId::monospace(11.0),
-                            row_txt_w,
-                        );
-                        ui.label(
-                            RichText::new(txt)
-                                .monospace()
-                                .size(11.0)
-                                .color(pal.on_surface),
-                        )
-                        .on_hover_text(&extra_str);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
-                            if resp.hovered() {
-                                ui.painter().rect_filled(r, CornerRadius::same(4), pal.red_soft);
-                            }
-                            paint_glyph(
-                                ui.painter(),
-                                r.center(),
-                                Icon::X,
-                                11.0,
-                                if resp.hovered() { pal.red_disconnect } else { pal.on_surface_muted },
-                            );
-                            if resp.on_hover_text("Quitar carpeta").clicked() {
-                                remove_extra_idx = Some(idx);
-                            }
-                        });
-                    });
-                }
-
-                if remove_primary {
-                    if !state.draft_extra_dirs.is_empty() {
-                        let next = state.draft_extra_dirs.remove(0);
-                        state.config.last_folder = next.display().to_string();
+                truncate_text_to_width(
+                    ui.painter(),
+                    &state.config.last_folder,
+                    FontId::monospace(11.5),
+                    inner_w,
+                )
+            };
+            ui.label(
+                RichText::new(folder_txt)
+                    .monospace()
+                    .size(11.5)
+                    .color(if state.config.last_folder.is_empty() {
+                        pal.on_surface_muted
                     } else {
-                        state.config.last_folder.clear();
-                    }
-                    state.config.save();
-                } else if let Some(idx) = remove_extra_idx {
-                    if idx < state.draft_extra_dirs.len() {
-                        state.draft_extra_dirs.remove(idx);
-                    }
-                }
-            }
+                        pal.on_surface
+                    }),
+            );
 
             ui.add_space(8.0);
             let port_w = 68.0;
@@ -262,7 +170,6 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                         dlg = dlg.set_directory(start_dir);
                     }
                     if let Some(dir) = dlg.pick_folder() {
-                        state.draft_extra_dirs.retain(|d| *d != dir);
                         state.config.last_folder = dir.display().to_string();
                         state.config.save();
                         state.status_error = None;
@@ -270,30 +177,19 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                 }
                 ui.add_space(btn_gap);
                 if small_accent_btn(ui, pal, "+ Añadir", btn_w_right, 30.0) {
-                    let mut dlg = rfd::FileDialog::new();
-                    let anchor = state
-                        .draft_extra_dirs
-                        .last()
-                        .cloned()
-                        .unwrap_or_else(|| PathBuf::from(state.config.last_folder.trim()));
-                    if anchor.exists() {
-                        let start_dir = anchor
-                            .parent()
-                            .filter(|p| p.exists() && p.is_dir())
-                            .unwrap_or(&anchor);
-                        dlg = dlg.set_directory(start_dir);
-                    }
-                    if let Some(dir) = dlg.pick_folder() {
-                        if state.config.last_folder.trim().is_empty() {
-                            state.config.last_folder = dir.display().to_string();
-                            state.config.save();
-                        } else {
-                            let primary = PathBuf::from(state.config.last_folder.trim());
-                            if dir != primary && !state.draft_extra_dirs.contains(&dir) {
-                                state.draft_extra_dirs.push(dir);
-                            }
+                    let folder = PathBuf::from(state.config.last_folder.trim());
+                    if folder.exists() && folder.is_dir() {
+                        if !state.draft_share_dirs.contains(&folder) {
+                            state.draft_share_dirs.push(folder);
+                        }
+                        if state.is_server_running() {
+                            state.tunnel_new_share_mode = true;
+                            state.tunnel_share_picker_open = false;
                         }
                         state.status_error = None;
+                    } else {
+                        state.status_error =
+                            Some("Primero elige una carpeta válida con 'Elegir'.".to_string());
                     }
                 }
             });
@@ -1075,7 +971,8 @@ fn render_right_panel(
     }
 
     // Mostrar selector de compartido activo + enlaces cuando el servidor está activo
-    if srv_running {
+    // (salvo cuando el usuario pulsó "Nuevo compartido" para armar una lista en la derecha)
+    if srv_running && !state.tunnel_new_share_mode {
         let (active_shares, active_share) = {
             let guard = state.shares.read().unwrap_or_else(|e| e.into_inner());
             let actives: Vec<SharedFolder> =
@@ -1221,14 +1118,174 @@ fn render_right_panel(
                 }
             });
         }
+    } else {
+        // Vista de armado de carpetas a compartir (detenido o en modo "Nuevo compartido")
+        ui.add_space(10.0);
+        paint_divider(ui, pal);
+        ui.add_space(10.0);
+
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Carpetas a compartir")
+                    .font(semibold(13.0))
+                    .color(pal.on_surface),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let count_txt = if state.draft_share_dirs.is_empty() {
+                    "0 añadidas".to_string()
+                } else if state.draft_share_dirs.len() == 1 {
+                    "1 carpeta".to_string()
+                } else {
+                    format!("{} carpetas", state.draft_share_dirs.len())
+                };
+                ui.label(
+                    RichText::new(count_txt)
+                        .size(11.0)
+                        .color(pal.on_surface_muted),
+                );
+            });
+        });
+        ui.add_space(6.0);
+
+        // Reservamos espacio abajo para los 2 botones de acción (~94px)
+        let list_max_h = (ui.available_height() - 102.0).max(72.0);
+        let mut remove_idx: Option<usize> = None;
+
+        egui::Frame::new()
+            .fill(pal.surface_elevated)
+            .stroke(Stroke::new(1.0, pal.outline))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if state.draft_share_dirs.is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "Elige una carpeta a la izquierda y pulsa '+ Añadir' para agregarla aquí.",
+                        )
+                        .size(11.5)
+                        .color(pal.on_surface_muted),
+                    );
+                } else {
+                    egui::ScrollArea::vertical()
+                        .id_salt("tunnel_draft_dirs_scroll")
+                        .max_height(list_max_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            let row_w = ui.available_width();
+                            for (idx, dir) in state.draft_share_dirs.iter().enumerate() {
+                                let name = dir
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().to_string())
+                                    .unwrap_or_else(|| dir.display().to_string());
+                                let full_str = dir.display().to_string();
+                                let (row_r, _) = ui.allocate_exact_size(
+                                    Vec2::new(row_w, 38.0),
+                                    Sense::hover(),
+                                );
+                                paint_glyph(
+                                    ui.painter(),
+                                    Pos2::new(row_r.left() + 10.0, row_r.center().y),
+                                    Icon::Folder,
+                                    15.0,
+                                    pal.accent,
+                                );
+                                let txt_max = (row_w - 58.0).max(80.0);
+                                let name_t = truncate_text_to_width(
+                                    ui.painter(),
+                                    &name,
+                                    semibold(12.0),
+                                    txt_max,
+                                );
+                                let path_t = truncate_text_to_width(
+                                    ui.painter(),
+                                    &full_str,
+                                    FontId::monospace(10.0),
+                                    txt_max,
+                                );
+                                paint_two_line_centered(
+                                    ui.painter(),
+                                    row_r.left() + 26.0,
+                                    row_r.center().y,
+                                    &name_t,
+                                    semibold(12.0),
+                                    pal.on_surface,
+                                    &path_t,
+                                    FontId::monospace(10.0),
+                                    pal.on_surface_muted,
+                                    2.0,
+                                );
+
+                                let del_r = Rect::from_center_size(
+                                    Pos2::new(row_r.right() - 12.0, row_r.center().y),
+                                    Vec2::splat(22.0),
+                                );
+                                let del_resp = ui.interact(
+                                    del_r,
+                                    ui.scope_id().with(("draft_dir_rm", idx)),
+                                    Sense::click(),
+                                );
+                                if del_resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    ui.painter().rect_filled(
+                                        del_r,
+                                        CornerRadius::same(5),
+                                        pal.red_soft,
+                                    );
+                                }
+                                paint_glyph(
+                                    ui.painter(),
+                                    del_r.center(),
+                                    Icon::X,
+                                    12.0,
+                                    if del_resp.hovered() {
+                                        pal.red_disconnect
+                                    } else {
+                                        pal.on_surface_muted
+                                    },
+                                );
+                                if del_resp.on_hover_text("Quitar de la lista").clicked() {
+                                    remove_idx = Some(idx);
+                                }
+                                if idx + 1 < state.draft_share_dirs.len() {
+                                    paint_divider(ui, pal);
+                                }
+                            }
+                        });
+                }
+            });
+
+        if let Some(idx) = remove_idx {
+            if idx < state.draft_share_dirs.len() {
+                state.draft_share_dirs.remove(idx);
+            }
+        }
     }
 
-    let can_start = installed
-        && !needs_tok
-        && (state.active_shares_count() > 0 || !state.config.last_folder.is_empty());
+    let has_draft_folder =
+        !state.draft_share_dirs.is_empty() || !state.config.last_folder.trim().is_empty();
+    let can_start = installed && !needs_tok && (state.active_shares_count() > 0 || has_draft_folder);
 
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-        if this_tunnel_running {
+        if srv_running && state.tunnel_new_share_mode {
+            if primary_cta_btn(
+                ui,
+                pal,
+                Icon::Play,
+                "Crear y compartir",
+                has_draft_folder,
+            ) {
+                match state.add_share_from_draft() {
+                    Ok(_) => state.status_error = None,
+                    Err(e) => state.status_error = Some(e),
+                }
+            }
+            ui.add_space(6.0);
+            if secondary_btn(ui, pal, Icon::X, "Volver al compartido activo") {
+                state.tunnel_new_share_mode = false;
+                state.status_error = None;
+            }
+        } else if this_tunnel_running {
             if primary_cta_btn(
                 ui,
                 pal,
@@ -1240,10 +1297,9 @@ fn render_right_panel(
             }
             ui.add_space(6.0);
             if secondary_btn(ui, pal, Icon::FolderOpen, "Nuevo compartido") {
-                match state.add_share_from_draft() {
-                    Ok(_) => state.status_error = None,
-                    Err(e) => state.status_error = Some(e),
-                }
+                state.tunnel_new_share_mode = true;
+                state.tunnel_share_picker_open = false;
+                state.status_error = None;
             }
         } else if srv_running {
             if primary_cta_btn(
@@ -1261,10 +1317,9 @@ fn render_right_panel(
             }
             ui.add_space(6.0);
             if secondary_btn(ui, pal, Icon::FolderOpen, "Nuevo compartido") {
-                match state.add_share_from_draft() {
-                    Ok(_) => state.status_error = None,
-                    Err(e) => state.status_error = Some(e),
-                }
+                state.tunnel_new_share_mode = true;
+                state.tunnel_share_picker_open = false;
+                state.status_error = None;
             }
         } else {
             if primary_cta_btn(

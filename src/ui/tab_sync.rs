@@ -132,12 +132,12 @@ fn render_sync_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette)
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(24))
             .show(ui, |ui| {
-                ui.set_min_size(Vec2::new(
-                    ui.available_width(),
-                    ui.available_height().max(180.0),
-                ));
+                let avail_h = ui.available_height().max(180.0);
+                ui.set_min_size(Vec2::new(ui.available_width(), avail_h));
+                let content_h = 148.0;
+                let top_pad = ((avail_h - content_h) * 0.5).max(8.0);
                 ui.vertical_centered(|ui| {
-                    ui.add_space(48.0);
+                    ui.add_space(top_pad);
                     let (ic_r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                     ui.painter().rect(
                         ic_r,
