@@ -875,12 +875,14 @@ impl AppState {
                         label: lbl,
                         username: uname,
                         password: pw,
+                        icon: "user".to_string(),
                         require_username: req_u,
                         require_password: req_p,
                         allow_downloads: allow_dl,
                         hidden_paths: HashSet::new(),
                         unhidden_paths: HashSet::new(),
                         no_download_paths: HashSet::new(),
+                        allow_download_paths: HashSet::new(),
                     });
                     final_id = Some(pid);
                 }

@@ -294,10 +294,15 @@ fn paint_share_row_content(
     } else {
         pal.amber_pause
     };
+    let share_icon = if sh.sync_enabled {
+        Icon::CloudSync
+    } else {
+        Icon::FolderUsers
+    };
     paint_glyph(
         ui.painter(),
         Pos2::new(rect.left() + 22.0, rect.center().y),
-        Icon::FolderUsers,
+        share_icon,
         18.0,
         icon_col,
     );

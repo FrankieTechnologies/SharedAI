@@ -1,6 +1,8 @@
 use super::render_back_header;
-use crate::core::shares::SharedFolder;
-use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
+use crate::core::shares::{SharedFolder, USER_ICON_OPTIONS};
+use crate::ui::icons::{
+    paint_glyph, paint_two_line_centered, semibold, user_profile_icon, Icon,
+};
 use crate::ui::state::{AppState, ShareRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
@@ -49,6 +51,10 @@ pub(super) fn render_right_users(
     let mut remove_prof: Option<String> = None;
     let mut open_tree_for: Option<Option<String>> = None;
     let mut copy_link_for: Option<(String, Option<String>, Option<String>)> = None;
+    let mut icon_picker_toggle: Option<(String, Rect)> = None;
+    let picker_state_id = egui::Id::unique("sharedxai_user_icon_picker_state");
+    let active_picker: Option<(String, Rect)> =
+        ctx.data_mut(|d| d.get_temp::<Option<(String, Rect)>>(picker_state_id).flatten());
 
     egui::ScrollArea::vertical()
         .id_salt(("users_cards_list", sel_id))
@@ -218,14 +224,47 @@ pub(super) fn render_right_users(
                         Pos2::new(rect.left() + 24.0, rect.center().y),
                         Vec2::splat(32.0),
                     );
-                    ui.painter()
-                        .rect_filled(ic_bg, CornerRadius::same(8), pal.surface_elevated);
+                    let ic_resp = ui.interact(
+                        ic_bg,
+                        ui.scope_id().with(("ic_usr", &prof.id)),
+                        Sense::click(),
+                    );
+                    let ic_open = active_picker
+                        .as_ref()
+                        .is_some_and(|(pid, _)| pid == &prof.id);
+                    if ic_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.painter().rect(
+                        ic_bg,
+                        CornerRadius::same(8),
+                        if ic_open {
+                            pal.accent_soft
+                        } else if ic_resp.hovered() {
+                            pal.surface_card
+                        } else {
+                            pal.surface_elevated
+                        },
+                        Stroke::new(
+                            1.0,
+                            if ic_open || ic_resp.hovered() {
+                                pal.accent_border
+                            } else {
+                                egui::Color32::TRANSPARENT
+                            },
+                        ),
+                        StrokeKind::Inside,
+                    );
                     paint_glyph(
                         ui.painter(),
                         ic_bg.center(),
-                        Icon::KeyRound,
+                        user_profile_icon(&prof.icon),
                         15.0,
-                        pal.amber_pause,
+                        if ic_open || ic_resp.hovered() {
+                            pal.accent_on_soft
+                        } else {
+                            pal.amber_pause
+                        },
                     );
 
                     let auth_mode = match (prof.require_username, prof.require_password) {
@@ -341,7 +380,12 @@ pub(super) fn render_right_users(
                         },
                     );
 
-                    if cp_resp
+                    if ic_resp
+                        .on_hover_text("Cambiar icono del usuario")
+                        .clicked()
+                    {
+                        icon_picker_toggle = Some((prof.id.clone(), ic_bg));
+                    } else if cp_resp
                         .on_hover_text("Copiar enlace web con credenciales de este usuario")
                         .clicked()
                     {
@@ -369,6 +413,129 @@ pub(super) fn render_right_users(
                 }
             }
         });
+
+    let mut next_picker = active_picker;
+    let mut just_toggled_picker = false;
+    if let Some((pid, anchor)) = icon_picker_toggle {
+        just_toggled_picker = true;
+        if next_picker.as_ref().is_some_and(|(cur, _)| cur == &pid) {
+            next_picker = None;
+        } else {
+            next_picker = Some((pid, anchor));
+        }
+    }
+
+    let mut set_user_icon: Option<(String, String)> = None;
+    if let Some((ref target_pid, anchor_rect)) = next_picker.clone() {
+        let cur_icon = share
+            .passwords
+            .iter()
+            .find(|p| p.id == *target_pid)
+            .map(|p| p.icon.as_str())
+            .unwrap_or("user");
+        let screen = ctx.content_rect();
+        let popup_w = 152.0;
+        let popup_h = 116.0;
+        let popup_x = anchor_rect
+            .left()
+            .min(screen.right() - popup_w - 8.0)
+            .max(screen.left() + 8.0);
+        let space_below = screen.bottom() - anchor_rect.bottom() - 8.0;
+        let popup_y = if space_below >= popup_h {
+            anchor_rect.bottom() + 4.0
+        } else {
+            (anchor_rect.top() - popup_h - 4.0).max(screen.top() + 8.0)
+        };
+
+        let area_resp = egui::Area::new(egui::Id::unique("sharedxai_user_icon_picker_area"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(popup_x, popup_y))
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(pal.surface_card)
+                    .stroke(Stroke::new(1.0, pal.outline_variant))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+                        for row in USER_ICON_OPTIONS.chunks(4) {
+                            ui.horizontal(|ui| {
+                                for (icon_id, label) in row {
+                                    let is_sel = cur_icon == *icon_id
+                                        || (cur_icon.is_empty() && *icon_id == "user");
+                                    let (ir, iresp) = ui.allocate_exact_size(
+                                        Vec2::splat(30.0),
+                                        Sense::click(),
+                                    );
+                                    if iresp.hovered() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    let bg = if is_sel {
+                                        pal.accent_soft
+                                    } else if iresp.hovered() {
+                                        pal.surface_elevated
+                                    } else {
+                                        egui::Color32::TRANSPARENT
+                                    };
+                                    let border = if is_sel {
+                                        Stroke::new(1.0, pal.accent_border)
+                                    } else {
+                                        Stroke::NONE
+                                    };
+                                    ui.painter().rect(
+                                        ir,
+                                        CornerRadius::same(6),
+                                        bg,
+                                        border,
+                                        StrokeKind::Inside,
+                                    );
+                                    paint_glyph(
+                                        ui.painter(),
+                                        ir.center(),
+                                        user_profile_icon(icon_id),
+                                        15.0,
+                                        if is_sel {
+                                            pal.accent_on_soft
+                                        } else if iresp.hovered() {
+                                            pal.on_surface
+                                        } else {
+                                            pal.on_surface_muted
+                                        },
+                                    );
+                                    if iresp.on_hover_text(*label).clicked() {
+                                        set_user_icon =
+                                            Some((target_pid.clone(), (*icon_id).to_string()));
+                                        next_picker = None;
+                                    }
+                                }
+                            });
+                        }
+                    });
+            });
+
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            next_picker = None;
+        } else if !just_toggled_picker && ctx.input(|i| i.pointer.any_pressed()) {
+            let ppos = ctx.input(|i| i.pointer.interact_pos());
+            if let Some(p) = ppos {
+                if !area_resp.response.rect.contains(p) && !anchor_rect.contains(p) {
+                    next_picker = None;
+                }
+            }
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(picker_state_id, next_picker));
+
+    if let Some((pid, new_icon)) = set_user_icon {
+        if let Ok(mut guard) = state.shares.write() {
+            if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                if let Some(p) = sh.passwords.iter_mut().find(|x| x.id == pid) {
+                    p.icon = new_icon;
+                }
+            }
+        }
+        state.save_shares_now();
+    }
 
     if open_global_editor {
         state.global_access_enabled = share.global_access_enabled;

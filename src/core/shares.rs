@@ -10,6 +10,25 @@ fn default_true() -> bool {
     true
 }
 
+fn default_user_icon() -> String {
+    "user".to_string()
+}
+
+pub const USER_ICON_OPTIONS: &[(&str, &str)] = &[
+    ("user", "Usuario"),
+    ("shield", "Escudo"),
+    ("code", "Código"),
+    ("terminal", "Terminal"),
+    ("briefcase", "Trabajo"),
+    ("crown", "Admin"),
+    ("star", "Destacado"),
+    ("bot", "Bot / IA"),
+    ("laptop", "Equipo"),
+    ("key", "Llave"),
+    ("wrench", "Soporte"),
+    ("heart", "Favorito"),
+];
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AccessProfile {
     pub id: String,
@@ -20,6 +39,8 @@ pub struct AccessProfile {
     pub username: String,
     #[serde(default)]
     pub password: String,
+    #[serde(default = "default_user_icon")]
+    pub icon: String,
     #[serde(default)]
     pub require_username: bool,
     #[serde(default = "default_true")]
@@ -32,6 +53,8 @@ pub struct AccessProfile {
     pub unhidden_paths: HashSet<String>,
     #[serde(default)]
     pub no_download_paths: HashSet<String>,
+    #[serde(default)]
+    pub allow_download_paths: HashSet<String>,
 }
 
 impl AccessProfile {
@@ -196,21 +219,20 @@ impl SharedFolder {
         if rel_posix.is_empty() {
             return false;
         }
-        if matches_path_or_ancestor(&self.hidden_paths, rel_posix) {
-            return true;
-        }
+        // Las reglas por usuario tienen prioridad sobre Global para poder sobrescribirlo.
         if let Some(p) = profile {
-            if matches_path_or_ancestor(&p.hidden_paths, rel_posix) {
-                return true;
+            if let Some(user_hidden) =
+                eval_override_pair(&p.hidden_paths, &p.unhidden_paths, rel_posix)
+            {
+                return user_hidden;
             }
         }
-        if is_excluded_default {
-            let unhidden_global = matches_path_or_ancestor(&self.unhidden_paths, rel_posix);
-            let unhidden_prof = profile
-                .is_some_and(|p| matches_path_or_ancestor(&p.unhidden_paths, rel_posix));
-            return !(unhidden_global || unhidden_prof);
+        if let Some(global_hidden) =
+            eval_override_pair(&self.hidden_paths, &self.unhidden_paths, rel_posix)
+        {
+            return global_hidden;
         }
-        false
+        is_excluded_default
     }
 
     pub fn is_path_hidden(
@@ -228,6 +250,18 @@ impl SharedFolder {
         self.is_hidden_effective(&rel, is_excl, profile)
     }
 
+    /// Evalúa solo las reglas por ruta de descarga (ignorando el permiso general de descargas).
+    pub fn is_path_download_allowed(&self, rel_posix: &str, profile: Option<&AccessProfile>) -> bool {
+        if let Some(p) = profile {
+            if let Some(user_blocked) =
+                eval_override_pair(&p.no_download_paths, &p.allow_download_paths, rel_posix)
+            {
+                return !user_blocked;
+            }
+        }
+        !matches_path_or_ancestor(&self.no_download_paths, rel_posix)
+    }
+
     pub fn is_download_allowed_for(&self, rel_posix: &str, profile: Option<&AccessProfile>) -> bool {
         let base_allowed = match profile {
             Some(p) => p.allow_downloads,
@@ -236,15 +270,7 @@ impl SharedFolder {
         if !base_allowed {
             return false;
         }
-        if matches_path_or_ancestor(&self.no_download_paths, rel_posix) {
-            return false;
-        }
-        if let Some(p) = profile {
-            if matches_path_or_ancestor(&p.no_download_paths, rel_posix) {
-                return false;
-            }
-        }
-        true
+        self.is_path_download_allowed(rel_posix, profile)
     }
 
     pub fn sync_has_password(&self) -> bool {
@@ -297,20 +323,42 @@ pub fn save_shares(shares: &[SharedFolder]) {
 }
 
 pub fn matches_path_or_ancestor(set: &HashSet<String>, rel_posix: &str) -> bool {
+    longest_match_len(set, rel_posix).is_some()
+}
+
+fn longest_match_len(set: &HashSet<String>, rel_posix: &str) -> Option<usize> {
     if set.is_empty() || rel_posix.is_empty() {
-        return false;
+        return None;
     }
     if set.contains(rel_posix) {
-        return true;
+        return Some(rel_posix.len());
     }
     let mut current = rel_posix;
     while let Some(pos) = current.rfind('/') {
         current = &current[..pos];
         if set.contains(current) {
-            return true;
+            return Some(current.len());
         }
     }
-    false
+    None
+}
+
+/// Evalúa un par de conjuntos (`deny_set` vs `allow_set`) ganando la ruta más específica.
+/// Devuelve `Some(true)` si gana `deny_set`, `Some(false)` si gana `allow_set`, o `None` si ninguno aplica.
+fn eval_override_pair(
+    deny_set: &HashSet<String>,
+    allow_set: &HashSet<String>,
+    rel_posix: &str,
+) -> Option<bool> {
+    match (
+        longest_match_len(deny_set, rel_posix),
+        longest_match_len(allow_set, rel_posix),
+    ) {
+        (Some(d), Some(a)) => Some(d > a),
+        (Some(_), None) => Some(true),
+        (None, Some(_)) => Some(false),
+        (None, None) => None,
+    }
 }
 
 pub type ShareRegistry = Arc<RwLock<Vec<SharedFolder>>>;

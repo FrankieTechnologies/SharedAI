@@ -94,3 +94,20 @@ pub fn paint_provider_logo(
         .tint(tint)
         .paint_at(ui, rect);
 }
+
+pub fn user_profile_icon(id: &str) -> Icon {
+    match id {
+        "shield" => Icon::Shield,
+        "code" => Icon::Code,
+        "terminal" => Icon::Terminal,
+        "briefcase" => Icon::Briefcase,
+        "crown" => Icon::Crown,
+        "star" => Icon::Star,
+        "bot" => Icon::Bot,
+        "laptop" => Icon::Laptop,
+        "key" => Icon::KeyRound,
+        "wrench" => Icon::Wrench,
+        "heart" => Icon::Heart,
+        _ => Icon::User,
+    }
+}

@@ -231,6 +231,10 @@ const STYLE: &str = r#"
   .preview-box audio { width: 100%; max-width: 600px; }
   .preview-box iframe { width: 100%; height: 80vh; border: none; border-radius: 6px; background: #fff; }
   .meta { color: #adabaa; font-size: 13px; }
+  .badge-ic { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
+  .badge-ic svg { width: 13px; height: 13px; flex-shrink: 0; }
+  .user-btn { display: inline-flex; align-items: center; gap: 8px; }
+  .user-btn svg { width: 15px; height: 15px; flex-shrink: 0; color: #adabaa; }
   .login-card { width: 100%; max-width: 380px; margin: 72px auto; background: #1e1e1e; border: 1px solid #313030; border-radius: 10px; padding: 24px; }
   .login-card input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #313030; background: #121212; color: #f3f0ef; margin: 12px 0; font-size: 14px; }
   .err { color: #ff8982; font-size: 13px; margin-bottom: 8px; }
@@ -283,8 +287,9 @@ pub(super) fn render_login_page(share: &SharedFolder, next_url: &str, wrong: boo
             let id_esc = html_escape(&p.id);
             let req_u = if p.require_username { "1" } else { "0" };
             let req_p = if p.require_password { "1" } else { "0" };
+            let ic_svg = user_icon_svg(&p.icon);
             user_buttons_html.push_str(&format!(
-                "<button type='button' class='user-btn' onclick=\"selectUser('{id_esc}', '{lbl_esc}', {req_u}, {req_p})\">👤 {lbl_esc}</button>"
+                "<button type='button' class='user-btn' onclick=\"selectUser('{id_esc}', '{lbl_esc}', {req_u}, {req_p})\">{ic_svg}<span>{lbl_esc}</span></button>"
             ));
         }
     }
@@ -522,17 +527,18 @@ pub(super) fn render_browse(
     };
 
     let logout_html = if let Some(ref p) = profile {
+        let ic_svg = user_icon_svg(&p.icon);
         format!(
-            " <span class='badge'>👤 {}</span> <a class='meta' style='margin-left:8px;' href='{base_prefix}/login'>Cambiar usuario</a> <a class='meta' style='margin-left:8px;' href='{base_prefix}/logout'>Salir</a>",
+            " <span class='badge badge-ic'>{ic_svg}<span>{}</span></span> <a class='meta' style='margin-left:8px;' href='{base_prefix}/login'>Cambiar usuario</a> <a class='meta' style='margin-left:8px;' href='{base_prefix}/logout'>Salir</a>",
             html_escape(&p.label)
         )
     } else if share.multi_user {
         format!(
-            " <span class='badge'>🌐 Global</span> <a class='meta' style='margin-left:8px;' href='{base_prefix}/login'>Cambiar usuario</a>"
+            " <span class='badge badge-ic'>{LUCIDE_GLOBE_SVG}<span>Global</span></span> <a class='meta' style='margin-left:8px;' href='{base_prefix}/login'>Cambiar usuario</a>"
         )
     } else if share.global_has_password() {
         format!(
-            " <span class='badge'>🌐 Global</span> <a class='meta' style='margin-left:8px;' href='{base_prefix}/logout'>Salir</a>"
+            " <span class='badge badge-ic'>{LUCIDE_GLOBE_SVG}<span>Global</span></span> <a class='meta' style='margin-left:8px;' href='{base_prefix}/logout'>Salir</a>"
         )
     } else {
         String::new()
@@ -1011,4 +1017,23 @@ fn encode_path_segments(rel_posix: &str) -> String {
         .map(|seg| urlencoding::encode(seg).into_owned())
         .collect::<Vec<_>>()
         .join("/")
+}
+
+const LUCIDE_GLOBE_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='10'/><path d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/><path d='M2 12h20'/></svg>";
+
+fn user_icon_svg(id: &str) -> &'static str {
+    match id {
+        "shield" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/></svg>",
+        "code" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='16 18 22 12 16 6'/><polyline points='8 6 2 12 8 18'/></svg>",
+        "terminal" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='4 17 10 11 4 5'/><line x1='12' x2='20' y1='19' y2='19'/></svg>",
+        "briefcase" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'/><rect width='20' height='14' x='2' y='6' rx='2'/></svg>",
+        "crown" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z'/><path d='M5 21h14'/></svg>",
+        "star" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z'/></svg>",
+        "bot" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 8V4H8'/><rect width='16' height='12' x='4' y='8' rx='2'/><path d='M2 14h2'/><path d='M20 14h2'/><path d='M15 13v2'/><path d='M9 13v2'/></svg>",
+        "laptop" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16'/></svg>",
+        "key" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z'/><circle cx='16.5' cy='7.5' r='.5' fill='currentColor'/></svg>",
+        "wrench" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/></svg>",
+        "heart" => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z'/></svg>",
+        _ => "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2'/><circle cx='12' cy='7' r='4'/></svg>",
+    }
 }

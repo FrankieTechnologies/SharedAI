@@ -1,6 +1,6 @@
 use super::render_back_header;
-use crate::core::shares::{matches_path_or_ancestor, SharedFolder};
-use crate::ui::icons::{file_tree_icon, paint_glyph, Icon};
+use crate::core::shares::SharedFolder;
+use crate::ui::icons::{file_tree_icon, paint_glyph, user_profile_icon, Icon};
 use crate::ui::state::{AppState, ShareRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
@@ -91,7 +91,7 @@ pub(super) fn render_right_tree(
                 paint_glyph(
                     ui.painter(),
                     Pos2::new(r.left() + 11.0, r.center().y),
-                    Icon::KeyRound,
+                    user_profile_icon(&prof.icon),
                     12.0,
                     if is_sel {
                         pal.accent_on_soft
@@ -213,29 +213,19 @@ pub(super) fn render_right_tree(
                         let (r, resp) =
                             ui.allocate_exact_size(Vec2::new(row_w, 26.0), Sense::hover());
 
-                        let hidden_global =
-                            matches_path_or_ancestor(&share.hidden_paths, &row.rel_posix);
-                        let hidden_prof = active_prof.is_some_and(|p| {
-                            matches_path_or_ancestor(&p.hidden_paths, &row.rel_posix)
-                        });
-                        let unhidden_global =
-                            matches_path_or_ancestor(&share.unhidden_paths, &row.rel_posix);
-                        let unhidden_prof = active_prof.is_some_and(|p| {
-                            matches_path_or_ancestor(&p.unhidden_paths, &row.rel_posix)
-                        });
-                        let hidden_by_exclusion =
-                            row.is_excluded_default && !(unhidden_global || unhidden_prof);
                         let is_hidden_effective = share.is_hidden_effective(
                             &row.rel_posix,
                             row.is_excluded_default,
                             active_prof,
                         );
-
-                        let nodl_global =
-                            matches_path_or_ancestor(&share.no_download_paths, &row.rel_posix);
-                        let nodl_prof = active_prof.is_some_and(|p| {
-                            matches_path_or_ancestor(&p.no_download_paths, &row.rel_posix)
-                        });
+                        let is_hidden_global = share.is_hidden_effective(
+                            &row.rel_posix,
+                            row.is_excluded_default,
+                            None,
+                        );
+                        let is_nodl_effective =
+                            !share.is_path_download_allowed(&row.rel_posix, active_prof);
+                        let is_nodl_global = !share.is_path_download_allowed(&row.rel_posix, None);
 
                         if resp.hovered() {
                             ui.painter().rect_filled(
@@ -384,49 +374,38 @@ pub(super) fn render_right_tree(
                                 pal.surface_card,
                             );
                         }
-                        let hidden_direct_global = share.hidden_paths.contains(&row.rel_posix);
-                        let hidden_direct_prof = active_prof
-                            .is_some_and(|p| p.hidden_paths.contains(&row.rel_posix));
-                        let hide_locked_by_global = active_prof.is_some() && hidden_global;
-
-                        let (hide_ic, hide_col) = if hidden_global {
-                            (Icon::Unlink, pal.red_disconnect)
-                        } else if hidden_prof {
-                            (Icon::Unlink, pal.amber_pause)
-                        } else if hidden_by_exclusion {
-                            (Icon::Unlink, pal.on_surface_muted)
+                        let (hide_ic, hide_col) = if is_hidden_effective {
+                            if active_prof.is_some() && !is_hidden_global {
+                                (Icon::Unlink, pal.amber_pause)
+                            } else if row.is_excluded_default && !share.hidden_paths.contains(&row.rel_posix) {
+                                (Icon::Unlink, pal.on_surface_muted)
+                            } else {
+                                (Icon::Unlink, pal.red_disconnect)
+                            }
                         } else {
                             (Icon::Link, pal.led_green)
                         };
                         paint_glyph(ui.painter(), hide_rect.center(), hide_ic, 14.0, hide_col);
-                        let hide_tip = if hide_locked_by_global {
-                            "Heredado de Global: oculto para todos (cámbialo en Global)"
-                        } else if hidden_global && !hidden_direct_global {
-                            "Heredado de carpeta padre (oculta globalmente)"
-                        } else if hidden_global {
-                            "Oculto globalmente para todos (clic para mostrar)"
-                        } else if hidden_prof && !hidden_direct_prof {
-                            "Heredado de carpeta padre (oculta para este usuario)"
-                        } else if hidden_prof {
-                            "Oculto para este usuario (clic para mostrar)"
-                        } else if hidden_by_exclusion {
+                        let hide_tip = if is_hidden_effective {
                             if active_prof.is_some() {
-                                "Oculto por exclusión por defecto · Clic para mostrar a este usuario"
+                                if is_hidden_global {
+                                    "Oculto (heredado de Global) · Clic para mostrar a este usuario"
+                                } else {
+                                    "Oculto para este usuario · Clic para mostrar"
+                                }
                             } else {
-                                "Oculto por exclusión por defecto · Clic para mostrar globalmente"
-                            }
-                        } else if row.is_excluded_default {
-                            if active_prof.is_some() {
-                                "Mostrado manualmente (exclusión) · Clic para volver a ocultar"
-                            } else {
-                                "Mostrado manualmente en Global (exclusión) · Clic para volver a ocultar"
+                                "Oculto globalmente · Clic para mostrar a todos"
                             }
                         } else if active_prof.is_some() {
-                            "Visible · Clic para ocultar solo a este usuario"
+                            if is_hidden_global {
+                                "Visible para este usuario (sobrescribe Global) · Clic para ocultar"
+                            } else {
+                                "Visible · Clic para ocultar solo a este usuario"
+                            }
                         } else {
-                            "Visible · Clic para ocultar globalmente (lo heredarán todos)"
+                            "Visible · Clic para ocultar globalmente (aplica a todos)"
                         };
-                        if hide_resp.on_hover_text(hide_tip).clicked() && !hide_locked_by_global {
+                        if hide_resp.on_hover_text(hide_tip).clicked() {
                             toggle_hide = Some((row.rel_posix.clone(), row.is_excluded_default));
                         }
 
@@ -448,36 +427,37 @@ pub(super) fn render_right_tree(
                                     pal.surface_card,
                                 );
                             }
-                            let nodl_direct_global =
-                                share.no_download_paths.contains(&row.rel_posix);
-                            let nodl_direct_prof = active_prof
-                                .is_some_and(|p| p.no_download_paths.contains(&row.rel_posix));
-                            let nodl_locked_by_global = active_prof.is_some() && nodl_global;
 
-                            let (dl_ic, dl_col) = if nodl_global {
-                                (Icon::Lock, pal.red_disconnect)
-                            } else if nodl_prof {
-                                (Icon::Lock, pal.amber_pause)
+                            let (dl_ic, dl_col) = if is_nodl_effective {
+                                if active_prof.is_some() && !is_nodl_global {
+                                    (Icon::Lock, pal.amber_pause)
+                                } else {
+                                    (Icon::Lock, pal.red_disconnect)
+                                }
                             } else {
                                 (Icon::Download, pal.accent_on_soft)
                             };
                             paint_glyph(ui.painter(), dl_rect.center(), dl_ic, 14.0, dl_col);
-                            let dl_tip = if nodl_locked_by_global {
-                                "Heredado de Global: descarga bloqueada (cámbialo en Global)"
-                            } else if nodl_global && !nodl_direct_global {
-                                "Heredado de carpeta padre (sin descarga globalmente)"
-                            } else if nodl_global {
-                                "Descarga bloqueada globalmente para todos (clic para permitir)"
-                            } else if nodl_prof && !nodl_direct_prof {
-                                "Heredado de carpeta padre (sin descarga para este usuario)"
-                            } else if nodl_prof {
-                                "Descarga bloqueada para este usuario (clic para permitir)"
+                            let dl_tip = if is_nodl_effective {
+                                if active_prof.is_some() {
+                                    if is_nodl_global {
+                                        "Descarga bloqueada (heredado de Global) · Clic para permitir a este usuario"
+                                    } else {
+                                        "Descarga bloqueada para este usuario · Clic para permitir"
+                                    }
+                                } else {
+                                    "Descarga bloqueada globalmente · Clic para permitir a todos"
+                                }
                             } else if active_prof.is_some() {
-                                "Descargable · Clic para bloquear descarga a este usuario"
+                                if is_nodl_global {
+                                    "Descargable para este usuario (sobrescribe Global) · Clic para bloquear"
+                                } else {
+                                    "Descargable · Clic para bloquear descarga a este usuario"
+                                }
                             } else {
-                                "Descargable · Clic para bloquear descarga globalmente"
+                                "Descargable · Clic para bloquear descarga globalmente (aplica a todos)"
                             };
-                            if dl_resp.on_hover_text(dl_tip).clicked() && !nodl_locked_by_global {
+                            if dl_resp.on_hover_text(dl_tip).clicked() {
                                 toggle_nodl = Some(row.rel_posix.clone());
                             }
                         }
@@ -505,30 +485,50 @@ pub(super) fn render_right_tree(
         if let Ok(mut guard) = state.shares.write() {
             if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                 if let Some(ref pid) = selected_prof_id {
-                    let unhidden_by_global = matches_path_or_ancestor(&sh.unhidden_paths, &rel);
+                    let global_hidden = sh.is_hidden_effective(&rel, is_excl, None);
+                    let cur_hidden = sh
+                        .passwords
+                        .iter()
+                        .find(|p| p.id == *pid)
+                        .is_some_and(|p| sh.is_hidden_effective(&rel, is_excl, Some(p)));
                     if let Some(prof) = sh.passwords.iter_mut().find(|p| p.id == *pid) {
-                        if is_excl {
-                            if prof.hidden_paths.remove(&rel) {
-                                // Ya vuelve a heredar de global (visible)
-                            } else if prof.unhidden_paths.remove(&rel) {
-                                // Vuelve a quedar oculto por exclusión por defecto
-                            } else if unhidden_by_global {
-                                // Global lo desocultó, pero el usuario quiere ocultarlo para sí
+                        if cur_hidden {
+                            // Hacer visible para este usuario (sobrescribe Global si Global lo oculta)
+                            prof.hidden_paths.remove(&rel);
+                            if global_hidden {
+                                prof.unhidden_paths.insert(rel);
+                            } else {
+                                prof.unhidden_paths.remove(&rel);
+                            }
+                        } else {
+                            // Ocultar para este usuario
+                            prof.unhidden_paths.remove(&rel);
+                            if !global_hidden {
                                 prof.hidden_paths.insert(rel);
                             } else {
-                                // Estaba oculto por exclusión → mostrarlo manualmente para este usuario
-                                prof.unhidden_paths.insert(rel);
+                                prof.hidden_paths.remove(&rel);
                             }
-                        } else if !prof.hidden_paths.remove(&rel) {
-                            prof.hidden_paths.insert(rel);
                         }
                     }
-                } else if is_excl {
-                    if sh.hidden_paths.remove(&rel) || !sh.unhidden_paths.remove(&rel) {
-                        sh.unhidden_paths.insert(rel);
+                } else {
+                    // Configuración rápida en Global: actualiza Global y limpia overrides en todos los usuarios
+                    // para esa ruta (sigue siendo modificable después por cada usuario individualmente).
+                    let cur_hidden = sh.is_hidden_effective(&rel, is_excl, None);
+                    if cur_hidden {
+                        sh.hidden_paths.remove(&rel);
+                        if sh.is_hidden_effective(&rel, is_excl, None) {
+                            sh.unhidden_paths.insert(rel.clone());
+                        }
+                    } else {
+                        sh.unhidden_paths.remove(&rel);
+                        if !sh.is_hidden_effective(&rel, is_excl, None) {
+                            sh.hidden_paths.insert(rel.clone());
+                        }
                     }
-                } else if !sh.hidden_paths.remove(&rel) {
-                    sh.hidden_paths.insert(rel);
+                    for prof in &mut sh.passwords {
+                        prof.hidden_paths.remove(&rel);
+                        prof.unhidden_paths.remove(&rel);
+                    }
                 }
             }
         }
@@ -539,13 +539,37 @@ pub(super) fn render_right_tree(
         if let Ok(mut guard) = state.shares.write() {
             if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                 if let Some(ref pid) = selected_prof_id {
+                    let global_blocked = !sh.is_path_download_allowed(&rel, None);
+                    let cur_blocked = sh
+                        .passwords
+                        .iter()
+                        .find(|p| p.id == *pid)
+                        .is_some_and(|p| !sh.is_path_download_allowed(&rel, Some(p)));
                     if let Some(prof) = sh.passwords.iter_mut().find(|p| p.id == *pid) {
-                        if !prof.no_download_paths.remove(&rel) {
-                            prof.no_download_paths.insert(rel);
+                        if cur_blocked {
+                            prof.no_download_paths.remove(&rel);
+                            if global_blocked {
+                                prof.allow_download_paths.insert(rel);
+                            } else {
+                                prof.allow_download_paths.remove(&rel);
+                            }
+                        } else {
+                            prof.allow_download_paths.remove(&rel);
+                            if !global_blocked {
+                                prof.no_download_paths.insert(rel);
+                            } else {
+                                prof.no_download_paths.remove(&rel);
+                            }
                         }
                     }
-                } else if !sh.no_download_paths.remove(&rel) {
-                    sh.no_download_paths.insert(rel);
+                } else {
+                    if !sh.no_download_paths.remove(&rel) {
+                        sh.no_download_paths.insert(rel.clone());
+                    }
+                    for prof in &mut sh.passwords {
+                        prof.no_download_paths.remove(&rel);
+                        prof.allow_download_paths.remove(&rel);
+                    }
                 }
             }
         }

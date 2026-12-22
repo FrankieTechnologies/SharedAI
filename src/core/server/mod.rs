@@ -418,10 +418,12 @@ pub(super) fn compute_share_signature(
         true.hash(&mut h);
         p.id.hash(&mut h);
         p.label.hash(&mut h);
+        p.icon.hash(&mut h);
         p.allow_downloads.hash(&mut h);
         hash_sorted_set(&mut h, &p.hidden_paths);
         hash_sorted_set(&mut h, &p.unhidden_paths);
         hash_sorted_set(&mut h, &p.no_download_paths);
+        hash_sorted_set(&mut h, &p.allow_download_paths);
     } else {
         false.hash(&mut h);
     }
