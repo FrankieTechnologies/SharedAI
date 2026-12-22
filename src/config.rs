@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use studio_ui::{ThemeMode, ThemeSettings};
+use studio_ui::{ThemeMode, ThemeSettings, WindowPlacement};
 
 fn default_true() -> bool {
     true
@@ -91,6 +91,11 @@ pub struct AppConfig {
     pub hidden_tunnel_providers_mcp: Vec<String>,
     pub tunnel_provider_order: Vec<String>,
     pub sync_cache_dir: String,
+    /// Límite máximo global del caché temporal por unidad Sync (en MB; 0 = sin límite).
+    pub sync_cache_max_mb: u64,
+    /// Duración máxima global de archivos en caché temporal (en horas; 0 = sin expiración).
+    pub sync_cache_ttl_hours: u64,
+    pub window: WindowPlacement,
 }
 
 impl Default for AppConfig {
@@ -124,6 +129,9 @@ impl Default for AppConfig {
             hidden_tunnel_providers_mcp: Vec::new(),
             tunnel_provider_order: Vec::new(),
             sync_cache_dir: String::new(),
+            sync_cache_max_mb: 2048,
+            sync_cache_ttl_hours: 168,
+            window: WindowPlacement::default(),
         }
     }
 }
@@ -203,6 +211,14 @@ impl AppConfig {
 
     pub fn sync_mounts_path() -> PathBuf {
         Self::base_dir().join("sync_mounts.json")
+    }
+
+    pub fn sync_cmd_dir() -> PathBuf {
+        Self::base_dir().join("sync_cmd")
+    }
+
+    pub fn sync_meta_dir() -> PathBuf {
+        Self::base_dir().join("sync_meta")
     }
 
     pub fn sync_cache_root() -> PathBuf {

@@ -1,24 +1,26 @@
+use crate::config::AppConfig;
 use crate::core::sync::drive::{
-    local_computer_name, local_os_label, mount_virtual_drive, set_drive_explorer_label,
+    local_computer_name, local_os_label, register_explorer_context_menu, set_drive_explorer_label,
     unmount_virtual_drive,
 };
 use crate::core::sync::server::ManifestEntry;
+use crate::core::sync::vfs::{normalize_rel, VfsMount, VfsState};
 use crate::core::sync::{
-    save_sync_mounts, SyncMountRegistry, SyncStatus, TransferDirection, TransferLogEntry,
-    TransferStatus,
+    save_sync_mounts, SyncCliCommand, SyncMountRegistry, SyncStatus,
 };
 use chrono::Local;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 use tokio::sync::oneshot;
 
 struct RunningMountWorker {
     letter: Option<char>,
+    vfs_state: Arc<VfsState>,
+    _vfs_mount: Option<VfsMount>,
     stop_tx: Option<oneshot::Sender<()>>,
 }
 
@@ -26,14 +28,29 @@ pub struct SyncClientManager {
     rt: tokio::runtime::Handle,
     mounts: SyncMountRegistry,
     workers: Arc<Mutex<HashMap<String, RunningMountWorker>>>,
+    cmd_stop_tx: Mutex<Option<oneshot::Sender<()>>>,
 }
 
 impl SyncClientManager {
     pub fn new(rt: tokio::runtime::Handle, mounts: SyncMountRegistry) -> Self {
+        register_explorer_context_menu();
+
+        let workers: Arc<Mutex<HashMap<String, RunningMountWorker>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let (cmd_tx, cmd_rx) = oneshot::channel::<()>();
+
+        let workers_bg = workers.clone();
+        let mounts_bg = mounts.clone();
+        let rt_bg = rt.clone();
+        rt.spawn(async move {
+            run_cli_command_poller(workers_bg, mounts_bg, rt_bg, cmd_rx).await;
+        });
+
         Self {
             rt,
             mounts,
-            workers: Arc::new(Mutex::new(HashMap::new())),
+            workers,
+            cmd_stop_tx: Mutex::new(Some(cmd_tx)),
         }
     }
 
@@ -60,14 +77,48 @@ impl SyncClientManager {
             return;
         };
 
-        if let Some(letter) = entry.drive_letter {
-            if let Err(e) = mount_virtual_drive(letter, &entry.cache_dir, &entry.display_name) {
-                set_mount_status(&self.mounts, mount_id, SyncStatus::Error(e));
+        let http = match reqwest::Client::builder()
+            .timeout(Duration::from_secs(60))
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                set_mount_status(&self.mounts, mount_id, SyncStatus::Error(format!("HTTP: {e}")));
                 return;
             }
+        };
+
+        let base_url = normalize_remote_base(&entry.remote_url);
+        let vfs_state = VfsState::new(
+            entry.id.clone(),
+            entry.display_name.clone(),
+            base_url,
+            entry.sync_token.clone(),
+            entry.sync_password.clone(),
+            entry.client_id.clone(),
+            entry.cache_dir.clone(),
+            entry.pinned_paths.clone(),
+            self.rt.clone(),
+            http.clone(),
+            self.mounts.clone(),
+        );
+
+        let vfs_mount = if let Some(letter) = entry.drive_letter {
+            // Limpiar cualquier mapeo antiguo (DefineDosDeviceW) en la misma letra
+            let _ = unmount_virtual_drive(letter);
+            match VfsMount::mount(letter, vfs_state.clone()) {
+                Ok(m) => {
+                    set_drive_explorer_label(letter, &entry.display_name);
+                    Some(m)
+                }
+                Err(e) => {
+                    set_mount_status(&self.mounts, mount_id, SyncStatus::Error(e));
+                    return;
+                }
+            }
         } else {
-            let _ = fs::create_dir_all(&entry.cache_dir);
-        }
+            None
+        };
 
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         if let Ok(mut w) = self.workers.lock() {
@@ -75,6 +126,8 @@ impl SyncClientManager {
                 mount_id.to_string(),
                 RunningMountWorker {
                     letter: entry.drive_letter,
+                    vfs_state: vfs_state.clone(),
+                    _vfs_mount: vfs_mount,
                     stop_tx: Some(stop_tx),
                 },
             );
@@ -83,7 +136,7 @@ impl SyncClientManager {
         let mounts_arc = self.mounts.clone();
         let id_owned = mount_id.to_string();
         self.rt.spawn(async move {
-            run_sync_loop(mounts_arc, id_owned, stop_rx).await;
+            run_sync_loop(mounts_arc, id_owned, vfs_state, http, stop_rx).await;
         });
     }
 
@@ -93,6 +146,8 @@ impl SyncClientManager {
                 if let Some(tx) = worker.stop_tx.take() {
                     let _ = tx.send(());
                 }
+                // Drop VfsMount first to cleanly stop WinFsp dispatcher & unmount drive
+                drop(worker._vfs_mount);
                 if let Some(letter) = worker.letter {
                     let _ = unmount_virtual_drive(letter);
                 }
@@ -101,6 +156,11 @@ impl SyncClientManager {
     }
 
     pub fn update_drive_label(&self, mount_id: &str, new_name: &str) {
+        if let Ok(w) = self.workers.lock() {
+            if let Some(worker) = w.get(mount_id) {
+                worker.vfs_state.set_display_name(new_name);
+            }
+        }
         let letter = self
             .mounts
             .read()
@@ -111,7 +171,45 @@ impl SyncClientManager {
         }
     }
 
+    /// Libera inmediatamente todos los archivos del caché temporal (sin tocar los fijados en offline).
+    pub fn clear_temp_cache(&self, mount_id: &str) -> usize {
+        if let Ok(w) = self.workers.lock() {
+            if let Some(worker) = w.get(mount_id) {
+                return worker.vfs_state.clear_temp_cache();
+            }
+        }
+        // Si el mount está pausado, limpiar archivos no fijados directamente en disco
+        let snapshot = self
+            .mounts
+            .read()
+            .ok()
+            .and_then(|g| g.iter().find(|m| m.id == mount_id).cloned());
+        let Some(entry) = snapshot else {
+            return 0;
+        };
+        let pinned: std::collections::HashSet<String> = entry
+            .pinned_paths
+            .iter()
+            .map(|p| normalize_rel(p))
+            .collect();
+        let mut freed = 0usize;
+        clear_unpinned_recursive(&entry.cache_dir, &entry.cache_dir, &pinned, &mut freed);
+        if let Ok(mut g) = self.mounts.write() {
+            if let Some(m) = g.iter_mut().find(|x| x.id == mount_id) {
+                let (cnt, bytes) = count_disk_cache(&entry.cache_dir);
+                m.file_count = cnt;
+                m.cache_bytes = bytes;
+            }
+        }
+        freed
+    }
+
     pub fn stop_all(&self) {
+        if let Ok(mut g) = self.cmd_stop_tx.lock() {
+            if let Some(tx) = g.take() {
+                let _ = tx.send(());
+            }
+        }
         let ids: Vec<String> = self
             .workers
             .lock()
@@ -139,7 +237,6 @@ struct HandshakeResp {
 
 fn normalize_remote_base(url: &str) -> String {
     let trimmed = url.trim().trim_end_matches('/');
-    // Si pegaron /browse/... o /bundle.txt, recortar a /{session}/{token}
     if let Some(idx) = trimmed.find("/browse/") {
         return trimmed[..idx].to_string();
     }
@@ -160,111 +257,105 @@ fn set_mount_status(mounts: &SyncMountRegistry, id: &str, status: SyncStatus) {
     }
 }
 
-fn push_transfer(
-    mounts: &SyncMountRegistry,
-    id: &str,
-    rel_path: &str,
-    direction: TransferDirection,
-    bytes: u64,
-    status: TransferStatus,
+/// Polls `AppConfig::sync_cmd_dir()` for `--sync-pin` / `--sync-unpin` CLI commands from Explorer context menu.
+async fn run_cli_command_poller(
+    workers: Arc<Mutex<HashMap<String, RunningMountWorker>>>,
+    mounts: SyncMountRegistry,
+    rt: tokio::runtime::Handle,
+    mut stop_rx: oneshot::Receiver<()>,
 ) {
-    if let Ok(mut g) = mounts.write() {
-        if let Some(m) = g.iter_mut().find(|x| x.id == id) {
-            m.transfers.insert(
-                0,
-                TransferLogEntry {
-                    time: Local::now().format("%H:%M:%S").to_string(),
-                    rel_path: rel_path.to_string(),
-                    direction,
-                    bytes,
-                    status,
-                },
-            );
-            if m.transfers.len() > 200 {
-                m.transfers.truncate(200);
+    let cmd_dir = AppConfig::sync_cmd_dir();
+    loop {
+        if cmd_dir.exists() {
+            if let Ok(rd) = fs::read_dir(&cmd_dir) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                        continue;
+                    }
+                    let Ok(raw) = fs::read_to_string(&p) else {
+                        let _ = fs::remove_file(&p);
+                        continue;
+                    };
+                    let _ = fs::remove_file(&p);
+                    if let Ok(cmd) = serde_json::from_str::<SyncCliCommand>(&raw) {
+                        process_cli_command(&workers, &mounts, &rt, &cmd);
+                    }
+                }
             }
+        }
+
+        if tokio::select! {
+            _ = &mut stop_rx => true,
+            _ = tokio::time::sleep(Duration::from_millis(500)) => false,
+        } {
+            break;
         }
     }
 }
 
-#[derive(Clone, Copy)]
-struct FileMeta {
-    size: u64,
-    mtime_ms: u64,
-}
+fn process_cli_command(
+    workers: &Arc<Mutex<HashMap<String, RunningMountWorker>>>,
+    _mounts: &SyncMountRegistry,
+    rt: &tokio::runtime::Handle,
+    cmd: &SyncCliCommand,
+) {
+    let raw_path = cmd.path.trim().trim_matches('"');
+    let bytes = raw_path.as_bytes();
+    if bytes.len() < 2 || bytes[1] != b':' {
+        return;
+    }
+    let drive_char = (bytes[0] as char).to_ascii_uppercase();
+    let rel = normalize_rel(&raw_path[2..]);
+    if rel.is_empty() {
+        return;
+    }
 
-fn scan_local_cache(cache_dir: &Path) -> (HashMap<String, FileMeta>, HashSet<String>, u64) {
-    let mut files = HashMap::new();
-    let mut dirs = HashSet::new();
-    let mut total_bytes = 0u64;
+    let matched_state: Option<Arc<VfsState>> = workers.lock().ok().and_then(|w| {
+        w.values()
+            .find(|worker| {
+                worker
+                    .letter
+                    .map(|c| c.to_ascii_uppercase() == drive_char)
+                    .unwrap_or(false)
+            })
+            .map(|worker| worker.vfs_state.clone())
+    });
 
-    fn walk(
-        root: &Path,
-        dir: &Path,
-        files: &mut HashMap<String, FileMeta>,
-        dirs: &mut HashSet<String>,
-        total_bytes: &mut u64,
-    ) {
-        let Ok(rd) = fs::read_dir(dir) else { return };
-        for entry in rd.flatten() {
-            let p = entry.path();
-            let Ok(rel_p) = p.strip_prefix(root) else {
-                continue;
-            };
-            let rel = rel_p.to_string_lossy().replace('\\', "/");
-            if rel.is_empty() {
-                continue;
-            }
-            let Ok(md) = entry.metadata() else { continue };
-            if md.is_dir() {
-                dirs.insert(rel);
-                walk(root, &p, files, dirs, total_bytes);
-            } else if md.is_file() {
-                let mtime_ms = md
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0);
-                *total_bytes += md.len();
-                files.insert(
-                    rel,
-                    FileMeta {
-                        size: md.len(),
-                        mtime_ms,
-                    },
-                );
+    let Some(vfs) = matched_state else {
+        return;
+    };
+
+    match cmd.action.as_str() {
+        "pin" => {
+            let files_to_hydrate = vfs.pin_path(&rel);
+            if !files_to_hydrate.is_empty() {
+                let vfs_clone = vfs.clone();
+                rt.spawn_blocking(move || {
+                    for f in files_to_hydrate {
+                        let _ = vfs_clone.ensure_hydrated(&f);
+                    }
+                });
             }
         }
+        "unpin" => {
+            let _ = vfs.unpin_path(&rel);
+        }
+        _ => {}
     }
-
-    if cache_dir.exists() {
-        walk(cache_dir, cache_dir, &mut files, &mut dirs, &mut total_bytes);
-    }
-    (files, dirs, total_bytes)
 }
 
 async fn run_sync_loop(
     mounts: SyncMountRegistry,
     mount_id: String,
+    vfs: Arc<VfsState>,
+    client: reqwest::Client,
     mut stop_rx: oneshot::Receiver<()>,
 ) {
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            set_mount_status(&mounts, &mount_id, SyncStatus::Error(format!("HTTP: {e}")));
-            return;
-        }
-    };
-
     let comp_name = local_computer_name();
     let os_label = local_os_label();
-    // Baseline de la última versión sincronizada: rel_path -> (remote_mtime, local_mtime, size)
-    let mut baseline: HashMap<String, (u64, u64, u64)> = HashMap::new();
     let mut first_pass = true;
+    let mut tick_count: u64 = 0;
 
     loop {
         if stop_rx.try_recv().is_ok() {
@@ -331,9 +422,6 @@ async fn run_sync_loop(
                 }
                 save_sync_mounts(&g);
             }
-            if let Some(ch) = entry.drive_letter {
-                let _ = unmount_virtual_drive(ch);
-            }
             break;
         }
 
@@ -376,7 +464,7 @@ async fn run_sync_loop(
             break;
         }
 
-        // Si el display_name estaba vacío o era temporal, asignar el nombre real del shared
+        // Actualizar display_name si era temporal
         let mut label_updated = None;
         if let Ok(mut g) = mounts.write() {
             if let Some(m) = g.iter_mut().find(|x| x.id == mount_id) {
@@ -392,348 +480,116 @@ async fn run_sync_loop(
                 save_sync_mounts(&g);
             }
         }
-        if let (Some(ch), Some(lbl)) = (entry.drive_letter, label_updated) {
-            set_drive_explorer_label(ch, &lbl);
-        }
-
-        // Separar directorios y archivos remotos
-        let mut remote_files: HashMap<String, ManifestEntry> = HashMap::new();
-        let mut remote_dirs: HashSet<String> = HashSet::new();
-        for item in hs.manifest {
-            if item.is_dir {
-                remote_dirs.insert(item.path);
-            } else {
-                remote_files.insert(item.path.clone(), item);
+        if let Some(ref lbl) = label_updated {
+            vfs.set_display_name(lbl);
+            if let Some(ch) = entry.drive_letter {
+                set_drive_explorer_label(ch, lbl);
             }
         }
 
-        let _ = fs::create_dir_all(&entry.cache_dir);
-        for d in &remote_dirs {
-            let _ = fs::create_dir_all(entry.cache_dir.join(d));
+        // Actualizar árbol virtual en memoria (0 bytes descargados por adelantado)
+        let pinned_to_hydrate = vfs.update_from_manifest(hs.manifest, hs.read_only);
+
+        // Si hay archivos fijados en offline que necesitan hidratación/actualización, descargarlos
+        if !pinned_to_hydrate.is_empty() {
+            let vfs_clone = vfs.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                for rel in pinned_to_hydrate {
+                    let _ = vfs_clone.ensure_hydrated(&rel);
+                }
+            })
+            .await;
         }
 
-        let (local_files, _local_dirs, _) = scan_local_cache(&entry.cache_dir);
-        let mut did_work = false;
-
-        // 1) Procesar archivos remotos (descargar nuevos/actualizados o subir ediciones locales)
-        for (rel, rmeta) in &remote_files {
-            let local_path = entry.cache_dir.join(rel);
-            let lmeta = local_files.get(rel).copied();
-            let base = baseline.get(rel).copied();
-
-            let need_upload = if let (Some(lm), Some((b_rm, b_lm, b_sz))) = (lmeta, base) {
-                let local_changed = lm.mtime_ms != b_lm || lm.size != b_sz;
-                let remote_unchanged = rmeta.mtime_ms == b_rm && rmeta.size == b_sz;
-                local_changed && remote_unchanged
-            } else {
-                false
-            };
-
-            if need_upload {
-                if hs.read_only {
-                    // Bloqueado por Solo lectura: restaurar versión remota
-                    push_transfer(
-                        &mounts,
-                        &mount_id,
-                        rel,
-                        TransferDirection::Upload,
-                        lmeta.map(|m| m.size).unwrap_or(0),
-                        TransferStatus::BlockedReadOnly,
-                    );
-                    did_work = true;
-                    set_mount_status(&mounts, &mount_id, SyncStatus::Syncing);
-                    if let Ok(bytes) = download_remote_file(
-                        &client,
-                        &base_url,
-                        &entry,
-                        rel,
-                    )
-                    .await
-                    {
-                        if let Some(p) = local_path.parent() {
-                            let _ = fs::create_dir_all(p);
-                        }
-                        if fs::write(&local_path, &bytes).is_ok() {
-                            let lm_now = file_mtime_ms(&local_path);
-                            baseline.insert(rel.clone(), (rmeta.mtime_ms, lm_now, bytes.len() as u64));
-                        }
-                    }
-                } else if let Ok(bytes) = fs::read(&local_path) {
-                    did_work = true;
-                    set_mount_status(&mounts, &mount_id, SyncStatus::Syncing);
-                    match upload_remote_file(&client, &base_url, &entry, rel, bytes.clone()).await {
-                        Ok(()) => {
-                            let lm_now = file_mtime_ms(&local_path);
-                            // Actualizar baseline con mtime local; en el próximo handshake remoto se igualará
-                            baseline.insert(rel.clone(), (rmeta.mtime_ms, lm_now, bytes.len() as u64));
-                            push_transfer(
-                                &mounts,
-                                &mount_id,
-                                rel,
-                                TransferDirection::Upload,
-                                bytes.len() as u64,
-                                TransferStatus::Completed,
-                            );
-                        }
-                        Err(err) => {
-                            push_transfer(
-                                &mounts,
-                                &mount_id,
-                                rel,
-                                TransferDirection::Upload,
-                                bytes.len() as u64,
-                                TransferStatus::Error(err),
-                            );
-                        }
-                    }
-                }
-                continue;
-            }
-
-            let need_download = match (lmeta, base) {
-                (None, None) => true,
-                (None, Some(_)) => {
-                    // Existía en baseline pero se borró localmente
-                    if hs.read_only {
-                        push_transfer(
-                            &mounts,
-                            &mount_id,
-                            rel,
-                            TransferDirection::DeleteRemote,
-                            0,
-                            TransferStatus::BlockedReadOnly,
-                        );
-                        true
-                    } else {
-                        // Borrar en el emisor
-                        did_work = true;
-                        set_mount_status(&mounts, &mount_id, SyncStatus::Syncing);
-                        match delete_remote_file(&client, &base_url, &entry, rel).await {
-                            Ok(()) => {
-                                baseline.remove(rel);
-                                push_transfer(
-                                    &mounts,
-                                    &mount_id,
-                                    rel,
-                                    TransferDirection::DeleteRemote,
-                                    0,
-                                    TransferStatus::Completed,
-                                );
-                            }
-                            Err(err) => {
-                                push_transfer(
-                                    &mounts,
-                                    &mount_id,
-                                    rel,
-                                    TransferDirection::DeleteRemote,
-                                    0,
-                                    TransferStatus::Error(err),
-                                );
-                            }
-                        }
-                        false
-                    }
-                }
-                (Some(lm), Some((b_rm, _, b_sz))) => {
-                    rmeta.mtime_ms != b_rm || rmeta.size != b_sz || lm.size != rmeta.size
-                }
-                (Some(lm), None) => lm.size != rmeta.size,
-            };
-
-            if need_download {
-                did_work = true;
-                set_mount_status(&mounts, &mount_id, SyncStatus::Syncing);
-                match download_remote_file(&client, &base_url, &entry, rel).await {
-                    Ok(bytes) => {
-                        if let Some(p) = local_path.parent() {
-                            let _ = fs::create_dir_all(p);
-                        }
-                        if fs::write(&local_path, &bytes).is_ok() {
-                            let lm_now = file_mtime_ms(&local_path);
-                            baseline.insert(rel.clone(), (rmeta.mtime_ms, lm_now, bytes.len() as u64));
-                            push_transfer(
-                                &mounts,
-                                &mount_id,
-                                rel,
-                                TransferDirection::Download,
-                                bytes.len() as u64,
-                                TransferStatus::Completed,
-                            );
-                        }
-                    }
-                    Err(err) => {
-                        push_transfer(
-                            &mounts,
-                            &mount_id,
-                            rel,
-                            TransferDirection::Download,
-                            0,
-                            TransferStatus::Error(err),
-                        );
-                    }
-                }
-            } else if let Some(lm) = lmeta {
-                baseline
-                    .entry(rel.clone())
-                    .or_insert((rmeta.mtime_ms, lm.mtime_ms, lm.size));
-            }
+        // Limpieza periódica de caché temporal (LRU + TTL) cada ~32s (o en el primer ciclo)
+        if first_pass || tick_count.is_multiple_of(8) {
+            let global_cfg = AppConfig::load();
+            let eff_max_mb = entry.cache_max_mb.unwrap_or(global_cfg.sync_cache_max_mb);
+            let eff_ttl_hours = entry
+                .cache_ttl_hours
+                .unwrap_or(global_cfg.sync_cache_ttl_hours);
+            let vfs_evict = vfs.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                vfs_evict.evict_temp_cache(eff_max_mb, eff_ttl_hours);
+            })
+            .await;
         }
 
-        // 2) Archivos que existen solo localmente (creados localmente o borrados remotamente)
-        for (rel, lmeta) in &local_files {
-            if remote_files.contains_key(rel) {
-                continue;
-            }
-            let local_path = entry.cache_dir.join(rel);
-            if baseline.contains_key(rel) {
-                // Fue eliminado en el servidor remoto
-                let _ = fs::remove_file(&local_path);
-                baseline.remove(rel);
-                push_transfer(
-                    &mounts,
-                    &mount_id,
-                    rel,
-                    TransferDirection::DeleteLocal,
-                    0,
-                    TransferStatus::Completed,
-                );
-            } else if !first_pass {
-                // Archivo creado localmente por el usuario
-                if hs.read_only {
-                    push_transfer(
-                        &mounts,
-                        &mount_id,
-                        rel,
-                        TransferDirection::Upload,
-                        lmeta.size,
-                        TransferStatus::BlockedReadOnly,
-                    );
-                } else if let Ok(bytes) = fs::read(&local_path) {
-                    did_work = true;
-                    set_mount_status(&mounts, &mount_id, SyncStatus::Syncing);
-                    match upload_remote_file(&client, &base_url, &entry, rel, bytes.clone()).await {
-                        Ok(()) => {
-                            baseline.insert(rel.clone(), (lmeta.mtime_ms, lmeta.mtime_ms, bytes.len() as u64));
-                            push_transfer(
-                                &mounts,
-                                &mount_id,
-                                rel,
-                                TransferDirection::Upload,
-                                bytes.len() as u64,
-                                TransferStatus::Completed,
-                            );
-                        }
-                        Err(err) => {
-                            push_transfer(
-                                &mounts,
-                                &mount_id,
-                                rel,
-                                TransferDirection::Upload,
-                                bytes.len() as u64,
-                                TransferStatus::Error(err),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-
-        let (final_files, _, total_bytes) = scan_local_cache(&entry.cache_dir);
         let now_str = Local::now().format("%H:%M:%S").to_string();
         if let Ok(mut g) = mounts.write() {
             if let Some(m) = g.iter_mut().find(|x| x.id == mount_id) {
-                m.file_count = final_files.len();
-                m.cache_bytes = total_bytes;
                 m.last_sync = Some(now_str);
                 m.status = Some(SyncStatus::Synced);
             }
         }
 
-        let _ = did_work;
         first_pass = false;
+        tick_count = tick_count.wrapping_add(1);
 
         if tokio::select! {
             _ = &mut stop_rx => true,
-            _ = tokio::time::sleep(Duration::from_secs(3)) => false,
+            _ = tokio::time::sleep(Duration::from_secs(4)) => false,
         } {
             break;
         }
     }
 }
 
-fn file_mtime_ms(path: &Path) -> u64 {
-    fs::metadata(path)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+fn clear_unpinned_recursive(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    pinned: &std::collections::HashSet<String>,
+    freed: &mut usize,
+) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            clear_unpinned_recursive(root, &p, pinned, freed);
+            let empty = fs::read_dir(&p)
+                .map(|mut i| i.next().is_none())
+                .unwrap_or(false);
+            if empty && p != root {
+                let _ = fs::remove_dir(&p);
+            }
+        } else if let Ok(rel_p) = p.strip_prefix(root) {
+            let rel = normalize_rel(&rel_p.to_string_lossy());
+            let mut is_pin = pinned.contains(&rel);
+            if !is_pin {
+                let mut cur = rel.as_str();
+                while let Some(idx) = cur.rfind('/') {
+                    let parent = &cur[..idx];
+                    if pinned.contains(parent) {
+                        is_pin = true;
+                        break;
+                    }
+                    cur = parent;
+                }
+            }
+            if !is_pin && fs::remove_file(&p).is_ok() {
+                *freed += 1;
+            }
+        }
+    }
 }
 
-async fn download_remote_file(
-    client: &reqwest::Client,
-    base_url: &str,
-    entry: &crate::core::sync::SyncMountEntry,
-    rel: &str,
-) -> Result<Vec<u8>, String> {
-    let url = format!("{base_url}/_sync/file?path={}", urlencoding::encode(rel));
-    let resp = client
-        .get(&url)
-        .header("x-sync-token", &entry.sync_token)
-        .header("x-sync-password", &entry.sync_password)
-        .header("x-sync-client", &entry.client_id)
-        .send()
-        .await
-        .map_err(|e| format!("{e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status().as_u16()));
+fn count_disk_cache(root: &std::path::Path) -> (usize, u64) {
+    let mut cnt = 0usize;
+    let mut bytes = 0u64;
+    fn walk(dir: &std::path::Path, cnt: &mut usize, bytes: &mut u64) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                walk(&p, cnt, bytes);
+            } else if let Ok(md) = entry.metadata() {
+                *cnt += 1;
+                *bytes += md.len();
+            }
+        }
     }
-    resp.bytes()
-        .await
-        .map(|b| b.to_vec())
-        .map_err(|e| format!("{e}"))
-}
-
-async fn upload_remote_file(
-    client: &reqwest::Client,
-    base_url: &str,
-    entry: &crate::core::sync::SyncMountEntry,
-    rel: &str,
-    bytes: Vec<u8>,
-) -> Result<(), String> {
-    let url = format!("{base_url}/_sync/file?path={}", urlencoding::encode(rel));
-    let resp = client
-        .put(&url)
-        .header("x-sync-token", &entry.sync_token)
-        .header("x-sync-password", &entry.sync_password)
-        .header("x-sync-client", &entry.client_id)
-        .body(bytes)
-        .send()
-        .await
-        .map_err(|e| format!("{e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status().as_u16()));
+    if root.exists() {
+        walk(root, &mut cnt, &mut bytes);
     }
-    Ok(())
-}
-
-async fn delete_remote_file(
-    client: &reqwest::Client,
-    base_url: &str,
-    entry: &crate::core::sync::SyncMountEntry,
-    rel: &str,
-) -> Result<(), String> {
-    let url = format!("{base_url}/_sync/file?path={}", urlencoding::encode(rel));
-    let resp = client
-        .delete(&url)
-        .header("x-sync-token", &entry.sync_token)
-        .header("x-sync-password", &entry.sync_password)
-        .header("x-sync-client", &entry.client_id)
-        .send()
-        .await
-        .map_err(|e| format!("{e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status().as_u16()));
-    }
-    Ok(())
+    (cnt, bytes)
 }

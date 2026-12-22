@@ -21,6 +21,9 @@
 #ifndef InstalledBy
   #define InstalledBy "Standalone"
 #endif
+#ifndef WinFspMsi
+  #define WinFspMsi ""
+#endif
 
 ; --- Personaliza estos valores para tu proyecto ---
 #define MyAppGuid "{B2590DF1-4F02-48FD-8A47-CE312135A8E7}"
@@ -143,6 +146,13 @@ french.UninstallExePrefix=Désinstaller
 portuguese.UninstallExePrefix=Desinstalar
 brazilianportuguese.UninstallExePrefix=Desinstalar
 
+english.InstallingWinFsp=Installing WinFsp virtual drive driver...
+spanish.InstallingWinFsp=Instalando controlador de disco virtual WinFsp...
+german.InstallingWinFsp=Installiere WinFsp-Treiber für virtuelle Laufwerke...
+french.InstallingWinFsp=Installation du pilote de disque virtuel WinFsp...
+portuguese.InstallingWinFsp=A instalar o controlador de disco virtual WinFsp...
+brazilianportuguese.InstallingWinFsp=Instalando o driver de disco virtual WinFsp...
+
 [Files]
 #if UniversalMode == "1"
 Source: "{#PayloadExeArm64}"; DestDir: "{app}"; DestName: "{#MyMainExe}"; Check: IsArm64; Flags: ignoreversion
@@ -150,6 +160,9 @@ Source: "{#PayloadExeX64}"; DestDir: "{app}"; DestName: "{#MyMainExe}"; Check: I
 Source: "{#PayloadExeX86}"; DestDir: "{app}"; DestName: "{#MyMainExe}"; Check: not IsX64Compatible; Flags: ignoreversion
 #else
 Source: "{#PayloadExe}"; DestDir: "{app}"; DestName: "{#MyMainExe}"; Flags: ignoreversion
+#endif
+#if WinFspMsi != ""
+Source: "{#WinFspMsi}"; DestDir: "{tmp}"; DestName: "winfsp.msi"; Check: NeedsWinFsp; Flags: deleteafterinstall
 #endif
 
 [Tasks]
@@ -160,6 +173,9 @@ Name: "{autoprograms}\{#MyAppName}\{#MyAppName}"; Filename: "{app}\{#MyMainExe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyMainExe}"; Tasks: desktopicon
 
 [Run]
+#if WinFspMsi != ""
+Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\winfsp.msi"" /qn /norestart ADDLOCAL=Core"; StatusMsg: "{cm:InstallingWinFsp}"; Check: NeedsWinFsp; Flags: runhidden waituntilterminated
+#endif
 Filename: "{app}\{#MyMainExe}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Registry]
@@ -175,6 +191,22 @@ Root: HKA; Subkey: "{#MyRegSubkey}"; ValueType: string; ValueName: "Version"; Va
 
 function SetFileAttributes(lpFileName: string; dwFileAttributes: DWORD): BOOL;
   external 'SetFileAttributes{#AW}@kernel32.dll stdcall';
+
+function NeedsWinFsp: Boolean;
+var
+  InstallDir: string;
+begin
+  Result := True;
+  if RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\WinFsp', 'InstallDir', InstallDir) or
+     RegQueryStringValue(HKLM, 'SOFTWARE\WinFsp', 'InstallDir', InstallDir) then
+  begin
+    if (InstallDir <> '') and
+       (FileExists(AddBackslash(InstallDir) + 'bin\winfsp-x64.dll') or
+        FileExists(AddBackslash(InstallDir) + 'bin\winfsp-x86.dll') or
+        FileExists(AddBackslash(InstallDir) + 'bin\winfsp-a64.dll')) then
+      Result := False;
+  end;
+end;
 
 procedure RunHiddenCmd(const FileName, Params: string);
 var

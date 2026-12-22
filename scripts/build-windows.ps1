@@ -133,6 +133,23 @@ try {
 
     # --- 1. Instaladores Inno Setup 7 (x64, x86, arm64 y Universal) ---
     if ($UseInno -and $Iscc) {
+        # Descargar/verificar WinFsp MSI para incluirlo en el instalador
+        $winFspVersion = "2.2.26323"
+        $winFspUrl = "https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-$winFspVersion.msi"
+        $winFspSha256 = "36CE01F9EEDBBE6842B7FB4BEDC79D7D4F71983E8ACEB6877B46A07B331C7E19"
+        $depsDir = Join-Path $RootDir "target\deps"
+        New-Item -ItemType Directory -Path $depsDir -Force | Out-Null
+        $winFspMsi = Join-Path $depsDir "winfsp-$winFspVersion.msi"
+        if (-not (Test-Path -LiteralPath $winFspMsi)) {
+            Write-Host "Descargando WinFsp $winFspVersion..."
+            Invoke-WebRequest -Uri $winFspUrl -OutFile $winFspMsi -UseBasicParsing
+        }
+        $actualHash = (Get-FileHash -LiteralPath $winFspMsi -Algorithm SHA256).Hash.ToUpperInvariant()
+        if ($actualHash -ne $winFspSha256) {
+            Remove-Item -LiteralPath $winFspMsi -Force -ErrorAction SilentlyContinue
+            throw "SHA256 invalido para WinFsp MSI (esperado $winFspSha256, obtenido $actualHash)"
+        }
+
         $issPath = Join-Path $RootDir $IssRelativePath
         foreach ($pair in @(
             @{ Arch = "x64";   Enabled = $BuildInstallerX64 },
@@ -143,6 +160,7 @@ try {
             if ($pair.Enabled -and $Payloads.ContainsKey($a)) {
                 & $Iscc "/Q" "/DAppVersion=$NumVer" "/DArch=$a" "/DUniversalMode=0" `
                     "/DPayloadExe=$($Payloads[$a].Main)" `
+                    "/DWinFspMsi=$winFspMsi" `
                     "/DOutputDir=$OutDir" `
                     "/DOutputBaseFilename=$ProjectSlug-$Ver-windows-$a-setup" `
                     $issPath
@@ -155,6 +173,7 @@ try {
                 "/DPayloadExeX64=$($Payloads['x64'].Main)" `
                 "/DPayloadExeX86=$($Payloads['x86'].Main)" `
                 "/DPayloadExeArm64=$($Payloads['arm64'].Main)" `
+                "/DWinFspMsi=$winFspMsi" `
                 "/DOutputDir=$OutDir" `
                 "/DOutputBaseFilename=$ProjectSlug-$Ver-windows-setup" `
                 $issPath

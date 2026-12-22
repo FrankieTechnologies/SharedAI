@@ -292,6 +292,9 @@ pub struct AppState {
     pub rename_sync_buf: String,
     pub editing_sync_cache_id: Option<String>,
     pub edit_sync_cache_buf: String,
+    pub editing_sync_policy_id: Option<String>,
+    pub edit_sync_max_mb_buf: String,
+    pub edit_sync_ttl_hours_buf: String,
     pub share_sync_pw_buf: String,
 
     // Cache visual y ventana de Opciones
@@ -507,6 +510,9 @@ impl AppState {
             rename_sync_buf: String::new(),
             editing_sync_cache_id: None,
             edit_sync_cache_buf: String::new(),
+            editing_sync_policy_id: None,
+            edit_sync_max_mb_buf: String::new(),
+            edit_sync_ttl_hours_buf: String::new(),
             share_sync_pw_buf: String::new(),
             pending_theme_mode: None,
             last_visuals_pal: None,
@@ -1591,10 +1597,14 @@ impl AppState {
             drive_letter: letter,
             cache_dir,
             active: true,
+            cache_max_mb: None,
+            cache_ttl_hours: None,
+            pinned_paths: Vec::new(),
             remote_read_only: true,
             status: Some(SyncStatus::Connecting),
             last_sync: None,
             file_count: 0,
+            remote_file_count: 0,
             cache_bytes: 0,
             transfers: Vec::new(),
         };
@@ -1688,6 +1698,29 @@ impl AppState {
         self.push_log(
             LogSource::Server,
             format!("Ruta de caché de Sync actualizada a {}", new_dir.display()),
+        );
+    }
+
+    pub fn update_sync_cache_policy(
+        &mut self,
+        id: &str,
+        cache_max_mb: Option<u64>,
+        cache_ttl_hours: Option<u64>,
+    ) {
+        if let Ok(mut guard) = self.sync_mounts.write() {
+            if let Some(m) = guard.iter_mut().find(|x| x.id == id) {
+                m.cache_max_mb = cache_max_mb;
+                m.cache_ttl_hours = cache_ttl_hours;
+            }
+        }
+        self.save_sync_mounts_now();
+    }
+
+    pub fn clear_sync_temp_cache(&mut self, id: &str) {
+        let freed = self.sync_client_mgr.clear_temp_cache(id);
+        self.push_log(
+            LogSource::Server,
+            format!("Caché temporal liberado ({freed} archivo(s) eliminado(s))."),
         );
     }
 

@@ -1,6 +1,9 @@
 pub mod client;
 pub mod drive;
 pub mod server;
+pub mod vfs;
+#[cfg(windows)]
+pub mod winfsp_ffi;
 
 use crate::config::{protect_secret, unprotect_secret, AppConfig};
 use chrono::Local;
@@ -234,6 +237,7 @@ impl SyncStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum TransferDirection {
     Download,
     Upload,
@@ -242,6 +246,7 @@ pub enum TransferDirection {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum TransferStatus {
     Completed,
     BlockedReadOnly,
@@ -271,18 +276,54 @@ pub struct SyncMountEntry {
     pub cache_dir: PathBuf,
     #[serde(default = "default_true")]
     pub active: bool,
+    /// Sobrescritura por Sync del límite máximo de caché temporal (MB; `None` = usar global; `Some(0)` = sin límite).
+    #[serde(default)]
+    pub cache_max_mb: Option<u64>,
+    /// Sobrescritura por Sync de la duración del caché temporal (horas; `None` = usar global; `Some(0)` = sin expiración).
+    #[serde(default)]
+    pub cache_ttl_hours: Option<u64>,
+    /// Rutas relativas (archivos o carpetas) fijadas como "Mantener en offline".
+    #[serde(default)]
+    pub pinned_paths: Vec<String>,
     #[serde(skip)]
     pub remote_read_only: bool,
     #[serde(skip)]
     pub status: Option<SyncStatus>,
     #[serde(skip)]
     pub last_sync: Option<String>,
+    /// Cantidad de archivos actualmente descargados en caché local.
     #[serde(skip)]
     pub file_count: usize,
+    /// Cantidad total de archivos visibles en la unidad virtual remota.
+    #[serde(skip)]
+    pub remote_file_count: usize,
     #[serde(skip)]
     pub cache_bytes: u64,
     #[serde(skip)]
     pub transfers: Vec<TransferLogEntry>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SyncCliCommand {
+    pub action: String, // "pin" | "unpin"
+    pub path: String,
+}
+
+/// Encola un comando `--sync-pin` / `--sync-unpin` para que la instancia en ejecución lo procese.
+pub fn enqueue_sync_cli_command(action: &str, path: &str) -> anyhow::Result<()> {
+    let dir = AppConfig::sync_cmd_dir();
+    fs::create_dir_all(&dir)?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let file = dir.join(format!("cmd_{ts}.json"));
+    let payload = SyncCliCommand {
+        action: action.to_string(),
+        path: path.to_string(),
+    };
+    fs::write(file, serde_json::to_string(&payload)?)?;
+    Ok(())
 }
 
 fn default_true() -> bool {
@@ -291,12 +332,10 @@ fn default_true() -> bool {
 
 impl SyncMountEntry {
     pub fn status_ref(&self) -> SyncStatus {
-        self.status.clone().unwrap_or_else(|| {
-            if self.active {
-                SyncStatus::Connecting
-            } else {
-                SyncStatus::Paused
-            }
+        self.status.clone().unwrap_or(if self.active {
+            SyncStatus::Connecting
+        } else {
+            SyncStatus::Paused
         })
     }
 }

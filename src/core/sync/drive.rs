@@ -28,6 +28,7 @@ pub fn pick_free_drive_letter() -> Option<char> {
 
 /// Monta `target_dir` como una unidad de disco virtual en Windows (p. ej. `S:`) usando `DefineDosDeviceW`.
 #[cfg(windows)]
+#[allow(dead_code)]
 pub fn mount_virtual_drive(letter: char, target_dir: &Path, label: &str) -> Result<(), String> {
     use windows_sys::Win32::Storage::FileSystem::DefineDosDeviceW;
 
@@ -137,6 +138,96 @@ pub fn open_sync_drive(letter: Option<char>, cache_dir: &Path) {
     }
     let _ = open::that(cache_dir);
 }
+
+#[cfg(windows)]
+pub fn is_winfsp_installed() -> bool {
+    crate::core::sync::winfsp_ffi::is_winfsp_installed()
+}
+
+#[cfg(not(windows))]
+pub fn is_winfsp_installed() -> bool {
+    false
+}
+
+/// Registra en HKCU las opciones del menú contextual del Explorador de Windows:
+/// - "Mantener en offline (ShareDxAI)"
+/// - "Liberar espacio (ShareDxAI)"
+///
+/// No requiere permisos de administrador.
+#[cfg(windows)]
+pub fn register_explorer_context_menu() {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_SZ,
+    };
+
+    let Ok(exe_path) = std::env::current_exe() else {
+        return;
+    };
+    let exe_str = exe_path.to_string_lossy().to_string();
+    let icon_val = format!("\"{exe_str}\",0");
+
+    let entries = [
+        (
+            "SharedxAISyncPin",
+            "Mantener en offline (ShareDxAI)",
+            format!("\"{exe_str}\" --sync-pin \"%1\""),
+        ),
+        (
+            "SharedxAISyncUnpin",
+            "Liberar espacio (ShareDxAI)",
+            format!("\"{exe_str}\" --sync-unpin \"%1\""),
+        ),
+    ];
+
+    let targets = [
+        "Software\\Classes\\*\\shell",
+        "Software\\Classes\\Directory\\shell",
+    ];
+
+    let set_reg_sz = |subkey: &str, name: &str, value: &str| {
+        let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+        let name_w: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let val_w: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let mut hkey: HKEY = std::ptr::null_mut();
+            let rc = RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                subkey_w.as_ptr(),
+                0,
+                std::ptr::null_mut(),
+                0,
+                KEY_WRITE,
+                std::ptr::null(),
+                &mut hkey,
+                std::ptr::null_mut(),
+            );
+            if rc == 0 && !hkey.is_null() {
+                let _ = RegSetValueExW(
+                    hkey,
+                    name_w.as_ptr(),
+                    0,
+                    REG_SZ,
+                    val_w.as_ptr() as *const u8,
+                    (val_w.len() * 2) as u32,
+                );
+                RegCloseKey(hkey);
+            }
+        }
+    };
+
+    for base in targets {
+        for (key_name, label, cmd) in &entries {
+            let verb_key = format!("{base}\\{key_name}");
+            let cmd_key = format!("{verb_key}\\command");
+            set_reg_sz(&verb_key, "", label);
+            set_reg_sz(&verb_key, "Icon", &icon_val);
+            set_reg_sz(&cmd_key, "", cmd);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn register_explorer_context_menu() {}
 
 /// Detecta el nombre de esta computadora y su sistema operativo.
 pub fn local_computer_name() -> String {

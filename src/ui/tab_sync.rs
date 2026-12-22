@@ -1,4 +1,4 @@
-use crate::core::sync::drive::{available_drive_letters, open_sync_drive};
+use crate::core::sync::drive::{available_drive_letters, is_winfsp_installed, open_sync_drive};
 use crate::core::sync::{
     format_bytes, SyncMountEntry, SyncStatus, TransferDirection, TransferStatus,
 };
@@ -21,6 +21,32 @@ pub fn render_sync_tab(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
 ) {
+    if cfg!(windows) && !is_winfsp_installed() {
+        egui::Frame::new()
+            .fill(pal.amber_pause.gamma_multiply(0.14))
+            .stroke(Stroke::new(1.0, pal.amber_pause.gamma_multiply(0.45)))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 7))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(
+                            "WinFsp no está instalado. Instálalo (o ejecuta el instalador de ShareDxAI) para montar discos virtuales bajo demanda.",
+                        )
+                        .size(11.5)
+                        .color(pal.on_surface),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if small_accent_btn(ui, pal, "Descargar WinFsp", 122.0, 24.0) {
+                            let _ = open::that("https://github.com/winfsp/winfsp/releases");
+                        }
+                    });
+                });
+            });
+        ui.add_space(8.0);
+    }
+
     let avail_w = ui.available_width();
     let col_gap = 12.0;
     // Panel derecho más delgado (~42%) y lista izquierda más amplia (~58%)
@@ -858,7 +884,12 @@ fn render_sync_overview(
 
     // Detalles de caché y estado
     let mut new_cache_dir_to_apply: Option<std::path::PathBuf> = None;
+    let mut new_policy_to_apply: Option<(Option<u64>, Option<u64>)> = None;
+    let mut clear_temp_cache_clicked = false;
     let is_editing_cache = state.editing_sync_cache_id.as_deref() == Some(mount.id.as_str());
+    let is_editing_policy = state.editing_sync_policy_id.as_deref() == Some(mount.id.as_str());
+    let global_max_mb = state.config.sync_cache_max_mb;
+    let global_ttl_h = state.config.sync_cache_ttl_hours;
 
     egui::Frame::new()
         .fill(pal.surface_elevated)
@@ -867,15 +898,57 @@ fn render_sync_overview(
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(
-                RichText::new(format!(
-                    "Archivos en caché: {} ({})",
-                    mount.file_count,
-                    format_bytes(mount.cache_bytes)
-                ))
-                .size(11.5)
-                .color(pal.on_surface),
-            );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "Remotos: {} · En caché: {} ({})",
+                        mount.remote_file_count,
+                        mount.file_count,
+                        format_bytes(mount.cache_bytes)
+                    ))
+                    .size(11.5)
+                    .color(pal.on_surface),
+                );
+                if mount.file_count > 0 {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let (cl_r, cl_resp) =
+                            ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                        if cl_resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            ui.painter()
+                                .rect_filled(cl_r, CornerRadius::same(5), pal.surface);
+                        }
+                        paint_glyph(
+                            ui.painter(),
+                            cl_r.center(),
+                            Icon::Trash2,
+                            12.5,
+                            if cl_resp.hovered() {
+                                pal.red_disconnect
+                            } else {
+                                pal.on_surface_muted
+                            },
+                        );
+                        if cl_resp
+                            .on_hover_text("Liberar caché temporal (conserva archivos offline)")
+                            .clicked()
+                        {
+                            clear_temp_cache_clicked = true;
+                        }
+                    });
+                }
+            });
+            if !mount.pinned_paths.is_empty() {
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(format!(
+                        "Fijados en offline: {}",
+                        mount.pinned_paths.len()
+                    ))
+                    .size(11.0)
+                    .color(pal.accent),
+                );
+            }
             ui.add_space(3.0);
             let last_str = mount.last_sync.as_deref().unwrap_or("Pendiente");
             ui.label(
@@ -1047,10 +1120,199 @@ fn render_sync_overview(
                 )
                 .on_hover_text(cache_full);
             }
+
+            // Política de caché temporal (Global o personalizado por Sync)
+            ui.add_space(6.0);
+            paint_divider(ui, pal);
+            ui.add_space(6.0);
+
+            let has_custom_policy =
+                mount.cache_max_mb.is_some() || mount.cache_ttl_hours.is_some();
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Caché temporal")
+                        .size(11.0)
+                        .color(pal.on_surface_muted),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if has_custom_policy && !is_editing_policy {
+                        let (rs_r, rs_resp) =
+                            ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                        if rs_resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            ui.painter()
+                                .rect_filled(rs_r, CornerRadius::same(5), pal.surface);
+                        }
+                        paint_glyph(
+                            ui.painter(),
+                            rs_r.center(),
+                            Icon::RotateCcw,
+                            12.0,
+                            if rs_resp.hovered() {
+                                pal.on_surface
+                            } else {
+                                pal.on_surface_muted
+                            },
+                        );
+                        if rs_resp
+                            .on_hover_text("Volver a valores globales")
+                            .clicked()
+                        {
+                            new_policy_to_apply = Some((None, None));
+                        }
+                    }
+
+                    if !is_editing_policy {
+                        let (ep_r, ep_resp) =
+                            ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                        if ep_resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            ui.painter()
+                                .rect_filled(ep_r, CornerRadius::same(5), pal.surface);
+                        }
+                        paint_glyph(
+                            ui.painter(),
+                            ep_r.center(),
+                            Icon::Pencil,
+                            12.5,
+                            if ep_resp.hovered() {
+                                pal.on_surface
+                            } else {
+                                pal.on_surface_muted
+                            },
+                        );
+                        if ep_resp
+                            .on_hover_text("Personalizar tamaño y duración del caché temporal")
+                            .clicked()
+                        {
+                            state.editing_sync_policy_id = Some(mount.id.clone());
+                            state.edit_sync_max_mb_buf = mount
+                                .cache_max_mb
+                                .unwrap_or(global_max_mb)
+                                .to_string();
+                            state.edit_sync_ttl_hours_buf = mount
+                                .cache_ttl_hours
+                                .unwrap_or(global_ttl_h)
+                                .to_string();
+                        }
+                    }
+                });
+            });
+
+            ui.add_space(3.0);
+            if is_editing_policy {
+                let mut commit = false;
+                let mut cancel = false;
+                let cw = ui.available_width();
+                let field_w = ((cw - 64.0) * 0.5).max(58.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let r1 = styled_singleline_input(
+                        ui,
+                        pal,
+                        &mut state.edit_sync_max_mb_buf,
+                        field_w,
+                        24.0,
+                        "MB (0=∞)",
+                    );
+                    let r2 = styled_singleline_input(
+                        ui,
+                        pal,
+                        &mut state.edit_sync_ttl_hours_buf,
+                        field_w,
+                        24.0,
+                        "Horas (0=∞)",
+                    );
+                    if (r1.lost_focus() || r2.lost_focus())
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                    {
+                        commit = true;
+                    }
+                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        cancel = true;
+                    }
+
+                    let (ok_r, ok_resp) =
+                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                    if ok_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.painter()
+                        .rect_filled(ok_r, CornerRadius::same(5), pal.accent);
+                    paint_glyph(ui.painter(), ok_r.center(), Icon::Check, 13.0, pal.on_accent);
+                    if ok_resp.on_hover_text("Guardar límites").clicked() {
+                        commit = true;
+                    }
+
+                    let (cx_r, cx_resp) =
+                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                    if cx_resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.painter()
+                        .rect_filled(cx_r, CornerRadius::same(5), pal.surface);
+                    paint_glyph(
+                        ui.painter(),
+                        cx_r.center(),
+                        Icon::X,
+                        13.0,
+                        pal.on_surface_muted,
+                    );
+                    if cx_resp.on_hover_text("Cancelar").clicked() {
+                        cancel = true;
+                    }
+                });
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new("Izq: Máx. MB · Der: Duración en horas (0 = sin límite)")
+                        .size(10.0)
+                        .color(pal.on_surface_muted),
+                );
+                if commit {
+                    let parsed_mb = state.edit_sync_max_mb_buf.trim().parse::<u64>().ok();
+                    let parsed_h = state.edit_sync_ttl_hours_buf.trim().parse::<u64>().ok();
+                    new_policy_to_apply = Some((parsed_mb, parsed_h));
+                    state.editing_sync_policy_id = None;
+                } else if cancel {
+                    state.editing_sync_policy_id = None;
+                }
+            } else {
+                let eff_mb = mount.cache_max_mb.unwrap_or(global_max_mb);
+                let eff_h = mount.cache_ttl_hours.unwrap_or(global_ttl_h);
+                let mb_str = if eff_mb == 0 {
+                    "Sin límite".to_string()
+                } else {
+                    format!("{eff_mb} MB")
+                };
+                let ttl_str = if eff_h == 0 {
+                    "Sin expiración".to_string()
+                } else if eff_h.is_multiple_of(24) {
+                    format!("{} día(s)", eff_h / 24)
+                } else {
+                    format!("{eff_h} h")
+                };
+                let scope_tag = if has_custom_policy {
+                    "Personalizado"
+                } else {
+                    "Global"
+                };
+                ui.label(
+                    RichText::new(format!("{scope_tag} · {mb_str} · {ttl_str}"))
+                        .size(11.0)
+                        .color(pal.on_surface),
+                );
+            }
         });
 
     if let Some(new_dir) = new_cache_dir_to_apply {
         state.update_sync_mount_cache_dir(&mount.id, new_dir);
+    }
+    if let Some((max_mb, ttl_h)) = new_policy_to_apply {
+        state.update_sync_cache_policy(&mount.id, max_mb, ttl_h);
+    }
+    if clear_temp_cache_clicked {
+        state.clear_sync_temp_cache(&mount.id);
     }
 
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {

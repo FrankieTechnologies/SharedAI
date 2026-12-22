@@ -1,6 +1,6 @@
 [package]
 name = "sharedxai"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2021"
 description = "Comparte carpetas locales para IA mediante servidor HTTP embebido, túneles o GitHub Gists"
 authors = ["Frankie Technologies"]
@@ -40,6 +40,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
+    "Win32_System_LibraryLoader",
     "Win32_System_Registry",
 ] }
 

@@ -268,6 +268,95 @@ fn render_system_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePal
                     state.config.save();
                 }
             });
+
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            ui.label(
+                RichText::new("Límites globales del caché temporal")
+                    .size(12.5)
+                    .strong()
+                    .color(pal.on_surface),
+            );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(
+                    "Los archivos abiertos bajo demanda se limpian automáticamente al superar estos límites (0 = sin límite). Los archivos fijados en offline no se eliminan.",
+                )
+                .size(11.0)
+                .color(pal.on_surface_muted),
+            );
+            ui.add_space(8.0);
+
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Tamaño máximo (MB)")
+                            .size(11.5)
+                            .color(pal.on_surface_muted),
+                    );
+                    ui.add_space(3.0);
+                    let mut max_mb = state.config.sync_cache_max_mb;
+                    let resp = ui.add(
+                        egui::DragValue::new(&mut max_mb)
+                            .range(0..=1_048_576)
+                            .speed(64.0)
+                            .suffix(" MB"),
+                    );
+                    if resp.changed() {
+                        state.config.sync_cache_max_mb = max_mb;
+                        state.config.save();
+                    }
+                });
+
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Duración (horas)")
+                            .size(11.5)
+                            .color(pal.on_surface_muted),
+                    );
+                    ui.add_space(3.0);
+                    let mut ttl_h = state.config.sync_cache_ttl_hours;
+                    let resp = ui.add(
+                        egui::DragValue::new(&mut ttl_h)
+                            .range(0..=8760)
+                            .speed(1.0)
+                            .suffix(" h"),
+                    );
+                    if resp.changed() {
+                        state.config.sync_cache_ttl_hours = ttl_h;
+                        state.config.save();
+                    }
+                });
+
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(" ").size(11.5));
+                    ui.add_space(5.0);
+                    let summary = format!(
+                        "{} · {}",
+                        if state.config.sync_cache_max_mb == 0 {
+                            "Sin límite".to_string()
+                        } else {
+                            format!("{} MB", state.config.sync_cache_max_mb)
+                        },
+                        if state.config.sync_cache_ttl_hours == 0 {
+                            "Sin expiración".to_string()
+                        } else if state.config.sync_cache_ttl_hours.is_multiple_of(24) {
+                            format!("{} día(s)", state.config.sync_cache_ttl_hours / 24)
+                        } else {
+                            format!("{} h", state.config.sync_cache_ttl_hours)
+                        }
+                    );
+                    ui.label(
+                        RichText::new(summary)
+                            .size(11.0)
+                            .color(pal.on_surface_muted),
+                    );
+                });
+            });
         });
 }
 
