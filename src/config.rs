@@ -1,5 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use studio_ui::{ThemeMode, ThemeSettings};
+
+fn default_true() -> bool {
+    true
+}
 
 /// Nombre único de la aplicación. Cambiarlo aquí actualiza títulos de ventana,
 /// bandeja del sistema, panel web y el nombre por defecto al conectar el MCP.
@@ -60,6 +65,8 @@ pub struct AppConfig {
     pub theme_mode: String,
     pub use_windows_accent: bool,
     pub custom_accent_hex: String,
+    #[serde(default = "default_true")]
+    pub adaptive_contrast: bool,
     pub options_sidebar_compact: bool,
     pub autostart_with_windows: bool,
     pub minimize_to_tray_on_close: bool,
@@ -92,6 +99,7 @@ impl Default for AppConfig {
             theme_mode: "dark".to_string(),
             use_windows_accent: false,
             custom_accent_hex: "#3B82F6".to_string(),
+            adaptive_contrast: true,
             options_sidebar_compact: true,
             autostart_with_windows: false,
             minimize_to_tray_on_close: true,
@@ -121,6 +129,31 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
+    pub fn theme_settings(&self) -> ThemeSettings {
+        let mode = match self.theme_mode.as_str() {
+            "light" => ThemeMode::Light,
+            "system" => ThemeMode::System,
+            _ => ThemeMode::Dark,
+        };
+        ThemeSettings {
+            mode,
+            use_windows_accent: self.use_windows_accent,
+            custom_accent_hex: self.custom_accent_hex.clone(),
+            adaptive_contrast: self.adaptive_contrast,
+        }
+    }
+
+    pub fn apply_theme_settings(&mut self, ts: &ThemeSettings) {
+        self.theme_mode = match ts.mode {
+            ThemeMode::Light => "light".to_string(),
+            ThemeMode::System => "system".to_string(),
+            ThemeMode::Dark => "dark".to_string(),
+        };
+        self.use_windows_accent = ts.use_windows_accent;
+        self.custom_accent_hex = ts.custom_accent_hex.clone();
+        self.adaptive_contrast = ts.adaptive_contrast;
+    }
+
     pub fn ordered_providers(&self) -> Vec<crate::core::tunnel::TunnelProvider> {
         use crate::core::tunnel::TunnelProvider;
         let mut out = Vec::with_capacity(TunnelProvider::ALL.len());

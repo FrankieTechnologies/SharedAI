@@ -2,10 +2,11 @@
 
 mod config;
 mod core;
-mod platform;
 mod ui;
 
 fn main() -> anyhow::Result<()> {
+    studio_ui::install_crash_handlers(config::APP_NAME);
+
     let args: Vec<String> = std::env::args().skip(1).collect();
     let start_in_background = args
         .iter()

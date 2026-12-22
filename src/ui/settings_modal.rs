@@ -1,173 +1,81 @@
 use crate::config::{mask_token, AppConfig};
 use crate::core::tunnel::TunnelProvider;
-use crate::platform::{apply_win32_dwm_to_title, read_windows_accent_hex};
 use crate::ui::icons::{
     paint_custom_icon, paint_glyph, paint_provider_logo, paint_two_line_centered, semibold,
     CustomIcon, Icon,
 };
 use crate::ui::state::{AppState, CredSection, OptionsTab};
 use crate::ui::tab_tunnel::{render_cf_worker_copy_js_btn, render_token_instructions_card};
-use crate::ui::theme::{parse_hex_rgb, ThemePalette};
+use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
-    paint_chrome_btn, paint_color_hex_chip, paint_divider, setting_toggle_row, small_accent_btn,
-    small_secondary_btn, styled_password_input, styled_singleline_input, toggle_switch,
-    truncate_text_to_width,
-};
-use color_picker::{
-    render_color_palette_strip, render_hsv_color_popover as cp_render_hsv_color_popover,
-    ActionButtonsStyle, CloseButtonStyle, ColorGamut, ColorInfoStyle, ColorPickerAction,
-    ColorPickerConfig, ColorPickerFonts, ColorPickerIcons, ColorPickerLabels, ColorPickerPalette,
-    ContrastPreviewItems, ContrastStatusStyle, CornerRadiiConfig, InfoFieldsConfig,
-    PaletteStripAction, PaletteStripConfig, PaletteStripSource, PanelShape, PickerColorModel,
-    PickerIcon, PopoverHorizontalAlign, PopoverVerticalPlacement, RecentsCountMode, RecentsStyle,
-    ResetButtonStyle, RgbLayout, StripOrientation, SwatchOutlineMode, SwatchShape, TriggerPosition,
+    paint_divider, setting_toggle_row, small_accent_btn, small_secondary_btn,
+    styled_password_input, styled_singleline_input, truncate_text_to_width,
 };
 use egui::{
     text::LayoutJob, Align, Color32, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect,
-    RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2, ViewportBuilder, ViewportCommand,
-    ViewportId,
+    RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2, ViewportId,
 };
 use std::sync::{Arc, Mutex};
+use studio_ui::{
+    options_section_header as section_header, render_appearance_section,
+    render_options_viewport as studio_render_options_viewport, OptionsTabItem, ThemeMode,
+    STUDIO_UI_VERSION,
+};
 
 pub const OPTIONS_WIN_TITLE: &str = concat!("Opciones de ", crate::app_name!());
 pub const OPTIONS_WIN_SIZE: [f32; 2] = [680.0, 468.0];
-
-fn section_header(ui: &mut egui::Ui, pal: &ThemePalette, title: &str) {
-    let mut job = LayoutJob::default();
-    job.append(
-        title,
-        0.0,
-        TextFormat {
-            font_id: semibold(11.5),
-            color: pal.on_surface_muted,
-            extra_letter_spacing: 0.65,
-            ..Default::default()
-        },
-    );
-    ui.label(job);
-    ui.add_space(8.0);
-}
-
 pub const OPTIONS_VIEWPORT_ID: &str = "sharedxai_options_viewport";
 
-/// Ventana independiente de Opciones (patrón sincronizado de `RenderCV Studio`).
-pub fn render_options_viewport(
-    core: &Arc<Mutex<AppState>>,
-    ctx: &egui::Context,
-    icon: &Arc<egui::IconData>,
-) {
-    let (settings_open, start_visible, cached_pos) = {
-        let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
-        if !g.settings_open {
-            g.last_dwm_opts_key = None;
-            g.last_opts_visuals_pal = None;
-            g.options_reveal_frames = 0;
-            g.options_target_pos = None;
-            return;
-        }
-        (true, g.options_reveal_frames == 0, g.options_target_pos)
+const OPTIONS_TABS: [OptionsTabItem<'static, OptionsTab>; 4] = [
+    OptionsTabItem {
+        id: OptionsTab::Appearance,
+        icon: Icon::Palette,
+        label: "Apariencia",
+    },
+    OptionsTabItem {
+        id: OptionsTab::System,
+        icon: Icon::Settings,
+        label: "Sistema",
+    },
+    OptionsTabItem {
+        id: OptionsTab::Exclusions,
+        icon: Icon::Code,
+        label: "Tokens y Filtros",
+    },
+    OptionsTabItem {
+        id: OptionsTab::About,
+        icon: Icon::Info,
+        label: "Acerca de",
+    },
+];
+
+/// Ventana independiente de Opciones (estándar `studio-ui` con `DWMWA_CLOAK` cero-destello).
+pub fn render_options_viewport(core: &Arc<Mutex<AppState>>, ctx: &egui::Context) {
+    let (pal, mut options_win, mut active_tab) = {
+        let g = core.lock().unwrap_or_else(|e| e.into_inner());
+        (g.palette(), g.options_win.clone(), g.options_tab)
     };
-    if !settings_open {
-        return;
-    }
 
-    let opt_id = ViewportId::from_hash_of(OPTIONS_VIEWPORT_ID);
-
-    let target_pos = cached_pos.unwrap_or_else(|| {
-        let pos = ctx
-            .input(|i| i.viewport().outer_rect)
-            .filter(|r| r.width() > 200.0 && r.min.x > -10000.0)
-            .map(|outer| {
-                Pos2::new(
-                    (outer.center().x - OPTIONS_WIN_SIZE[0] * 0.5).max(20.0),
-                    (outer.center().y - OPTIONS_WIN_SIZE[1] * 0.5).max(20.0),
-                )
-            })
-            .unwrap_or(Pos2::new(240.0, 140.0));
-        core.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .options_target_pos = Some(pos);
-        pos
-    });
-
-    // Crear el viewport oculto mientras winit quita la barra nativa y egui pinta los primeros
-    // frames offscreen, evitando cualquier destello en blanco.
-    let vb = ViewportBuilder::default()
-        .with_title(OPTIONS_WIN_TITLE)
-        .with_inner_size(OPTIONS_WIN_SIZE)
-        .with_position(target_pos)
-        .with_decorations(false)
-        .with_resizable(false)
-        .with_transparent(false)
-        .with_visible(start_visible)
-        .with_icon(icon.clone());
-
-    ctx.show_viewport_immediate(opt_id, vb, |ui, _class| {
-        let opt_ctx = ui.ctx().clone();
-        ui.set_style(opt_ctx.global_style());
-        if opt_ctx.input(|i| i.viewport().close_requested()) {
-            opt_ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+    let sidebar_toggled = studio_render_options_viewport(
+        ctx,
+        &pal,
+        OPTIONS_VIEWPORT_ID,
+        OPTIONS_WIN_TITLE,
+        &mut options_win,
+        &OPTIONS_TABS,
+        &mut active_tab,
+        |ui, pal, tab| {
             let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
-            g.settings_open = false;
-            g.color_picker_state.open = false;
-            return;
-        }
-
-        let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
-        if !g.settings_open {
-            return;
-        }
-        let pal = g.palette();
-        let opts_pal_just_changed = g.last_opts_visuals_pal != Some(pal);
-        if opts_pal_just_changed {
-            g.last_opts_visuals_pal = Some(pal);
-        }
-        let dwm_key = (pal.is_dark, pal.outline);
-        if g.last_dwm_opts_key != Some(dwm_key) {
-            if opts_pal_just_changed && g.last_dwm_opts_key.is_some() {
-                opt_ctx.request_repaint();
-            } else {
-                g.last_dwm_opts_key = Some(dwm_key);
-                apply_win32_dwm_to_title(
-                    OPTIONS_WIN_TITLE,
-                    (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-                    pal.is_dark,
-                );
-            }
-        }
-
-        let close_clicked = render_options_chrome(&mut g, &opt_ctx, ui, &pal, true);
-        if close_clicked {
-            g.settings_open = false;
-            g.color_picker_state.open = false;
-            opt_ctx.request_repaint_of(ViewportId::ROOT);
-        }
-    });
+            render_options_tab_body(&mut g, ui, pal, tab);
+        },
+    );
 
     let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
-    let mut reveal_and_focus = false;
-    let mut repaint_more = false;
-    if g.options_reveal_frames > 0 {
-        g.options_reveal_frames -= 1;
-        repaint_more = true;
-        if g.options_reveal_frames == 0 {
-            g.options_want_focus = false;
-            reveal_and_focus = true;
-        }
-    } else if g.options_want_focus {
-        g.options_want_focus = false;
-        reveal_and_focus = true;
-    }
-    drop(g);
-
-    if repaint_more {
-        ctx.request_repaint_of(opt_id);
-        ctx.request_repaint();
-    }
-    if reveal_and_focus {
-        ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd_to(opt_id, ViewportCommand::Focus);
+    g.options_win = options_win;
+    g.options_tab = active_tab;
+    if sidebar_toggled {
+        g.config.options_sidebar_compact = g.options_win.sidebar_compact;
+        g.config.save();
     }
 }
 
@@ -198,433 +106,63 @@ pub fn render_settings_screenshot_overlay(
         .show(ctx, |ui| {
             ui.set_min_size(modal_size);
             ui.set_max_size(modal_size);
-            render_options_chrome(state, ctx, ui, pal, false);
+            egui::Frame::new()
+                .fill(pal.surface_card)
+                .stroke(Stroke::new(1.0, pal.outline))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(18))
+                .show(ui, |ui| {
+                    ui.set_min_size(modal_size - Vec2::splat(36.0));
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("sharedxai_opts_ss_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let tab = state.options_tab;
+                            render_options_tab_body(state, ui, pal, tab);
+                        });
+                });
         });
 }
 
-fn render_options_chrome(
+fn render_options_tab_body(
     state: &mut AppState,
-    ctx: &egui::Context,
     ui: &mut egui::Ui,
     pal: &ThemePalette,
-    standalone_viewport: bool,
-) -> bool {
-    let mut close_clicked = false;
-    let frame_radius = if standalone_viewport {
-        CornerRadius::ZERO
-    } else {
-        CornerRadius::same(10)
-    };
-
-    egui::Frame::new()
-        .fill(pal.surface_card)
-        .stroke(Stroke::new(1.0, pal.outline))
-        .corner_radius(frame_radius)
-        .show(ui, |ui| {
-            ui.set_min_size(ui.available_size());
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-
-            // Barra superior personalizada de 44 px (idéntica a NFC Bridge)
-            let (tb_rect, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
-            ui.painter()
-                .rect_filled(tb_rect, frame_radius, pal.surface_card);
-            ui.painter().line_segment(
-                [tb_rect.left_bottom(), tb_rect.right_bottom()],
-                Stroke::new(1.0, pal.outline),
-            );
-
-            paint_glyph(
-                ui.painter(),
-                Pos2::new(tb_rect.left() + 22.0, tb_rect.center().y),
-                Icon::SlidersHorizontal,
-                17.0,
-                pal.accent,
-            );
-            ui.painter().text(
-                Pos2::new(tb_rect.left() + 38.0, tb_rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                OPTIONS_WIN_TITLE,
-                semibold(16.0),
-                pal.on_surface,
-            );
-
-            let right = tb_rect.right() - 12.0;
-            let cy = tb_rect.center().y;
-            let close_r = Rect::from_center_size(Pos2::new(right - 14.0, cy), Vec2::splat(28.0));
-            let min_r =
-                Rect::from_center_size(Pos2::new(close_r.left() - 18.0, cy), Vec2::splat(28.0));
-            let drag_rect = Rect::from_min_max(
-                tb_rect.min,
-                Pos2::new(min_r.left() - 6.0, tb_rect.bottom()),
-            );
-            let tb_resp = ui.interact(drag_rect, Id::unique("opt_tb_drag"), Sense::drag());
-            let min_resp = ui.interact(min_r, Id::unique("opt_min"), Sense::click());
-            let close_resp = ui.interact(close_r, Id::unique("opt_close"), Sense::click());
-
-            if standalone_viewport && tb_resp.drag_started() {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-            }
-            paint_chrome_btn(ui.painter(), min_r, &min_resp, Icon::Minus, false, pal);
-            paint_chrome_btn(ui.painter(), close_r, &close_resp, Icon::X, true, pal);
-            if standalone_viewport && min_resp.clicked() {
-                ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
-            }
-            if close_resp.clicked() {
-                close_clicked = true;
-            }
-
-            let body_h = ui.available_height();
-            let compact_now = state.options_sidebar_compact;
-            let t_anim =
-                ctx.animate_bool_with_time(Id::unique("sharedxai_opts_sb_anim"), compact_now, 0.16);
-            let sb_w = egui::lerp(196.0..=52.0, t_anim);
-
-            ui.horizontal_top(|ui| {
-                // Sidebar colapsable de opciones (52 px compacta ↔ 196 px expandida)
-                ui.allocate_ui_with_layout(
-                    Vec2::new(sb_w, body_h),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        let sb_rect = ui.available_rect_before_wrap();
-                        ui.painter()
-                            .rect_filled(sb_rect, CornerRadius::ZERO, pal.surface);
-                        ui.painter().line_segment(
-                            [sb_rect.right_top(), sb_rect.right_bottom()],
-                            Stroke::new(1.0, pal.outline),
-                        );
-                        ui.set_clip_rect(sb_rect);
-
-                        egui::Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
-                            let tog_rect =
-                                Rect::from_min_size(ui.cursor().min, Vec2::new(36.0, 32.0));
-                            let tog_resp = ui.allocate_rect(tog_rect, Sense::click());
-                            if tog_resp.hovered() {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                ui.painter().rect_filled(
-                                    tog_rect,
-                                    CornerRadius::same(8),
-                                    pal.surface_elevated,
-                                );
-                            }
-                            paint_glyph(
-                                ui.painter(),
-                                tog_rect.center(),
-                                if compact_now {
-                                    Icon::ChevronRight
-                                } else {
-                                    Icon::PanelLeftClose
-                                },
-                                18.0,
-                                pal.on_surface_muted,
-                            );
-                            if tog_resp.clicked() {
-                                state.options_sidebar_compact = !state.options_sidebar_compact;
-                                state.config.options_sidebar_compact =
-                                    state.options_sidebar_compact;
-                                state.config.save();
-                            }
-
-                            ui.add_space(6.0);
-
-                            let nav_items = [
-                                (OptionsTab::Appearance, Icon::Palette, "Apariencia"),
-                                (OptionsTab::System, Icon::Settings, "Sistema"),
-                                (OptionsTab::Exclusions, Icon::Code, "Tokens y Filtros"),
-                                (OptionsTab::About, Icon::Info, "Acerca de"),
-                            ];
-
-                            for (tab_id, ic, lbl) in nav_items {
-                                let selected = state.options_tab == tab_id;
-                                let btn_rect = Rect::from_min_size(
-                                    ui.cursor().min,
-                                    Vec2::new((sb_w - 16.0).max(36.0), 36.0),
-                                );
-                                let resp = ui.allocate_rect(btn_rect, Sense::click());
-                                if resp.hovered() {
-                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                }
-                                let (bg, border, fg) = if selected {
-                                    (pal.accent_soft, pal.accent_border, pal.accent_on_soft)
-                                } else if resp.hovered() {
-                                    (pal.surface_elevated, Color32::TRANSPARENT, pal.on_surface)
-                                } else {
-                                    (
-                                        Color32::TRANSPARENT,
-                                        Color32::TRANSPARENT,
-                                        pal.on_surface_muted,
-                                    )
-                                };
-                                ui.painter().rect(
-                                    btn_rect,
-                                    CornerRadius::same(8),
-                                    bg,
-                                    Stroke::new(1.0, border),
-                                    StrokeKind::Inside,
-                                );
-                                paint_glyph(
-                                    ui.painter(),
-                                    Pos2::new(btn_rect.left() + 18.0, btn_rect.center().y),
-                                    ic,
-                                    18.0,
-                                    fg,
-                                );
-
-                                let label_alpha = (1.0 - t_anim * 1.4).clamp(0.0, 1.0);
-                                if label_alpha > 0.02 {
-                                    ui.painter().text(
-                                        Pos2::new(btn_rect.left() + 36.0, btn_rect.center().y),
-                                        egui::Align2::LEFT_CENTER,
-                                        lbl,
-                                        semibold(12.5),
-                                        fg.gamma_multiply(label_alpha),
-                                    );
-                                }
-                                if resp.clicked() {
-                                    state.options_tab = tab_id;
-                                    state.color_picker_state.open = false;
-                                }
-                                if compact_now {
-                                    resp.on_hover_text(lbl);
-                                }
-                                ui.add_space(4.0);
-                            }
-                        });
-                    },
-                );
-
-                // Panel derecho con scroll
-                let content_w = ui.available_width().max(200.0);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(content_w, body_h),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        egui::Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
-                            ui.spacing_mut().item_spacing = Vec2::ZERO;
-                            egui::ScrollArea::vertical()
-                                .id_salt("sharedxai_opts_content_scroll")
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| match state.options_tab {
-                                    OptionsTab::Appearance => {
-                                        render_appearance_section(state, ui, pal);
-                                    }
-                                    OptionsTab::System => {
-                                        render_system_section(state, ui, pal);
-                                    }
-                                    OptionsTab::Exclusions => {
-                                        render_exclusions_section(state, ui, pal);
-                                    }
-                                    OptionsTab::About => {
-                                        render_about_section(ui, pal);
-                                    }
-                                });
-                        });
-                    },
-                );
-            });
-
-            render_hsv_color_popover(state, ui, pal);
-        });
-
-    close_clicked
+    tab: OptionsTab,
+) {
+    match tab {
+        OptionsTab::Appearance => render_appearance_tab(state, ui, pal),
+        OptionsTab::System => render_system_section(state, ui, pal),
+        OptionsTab::Exclusions => render_exclusions_section(state, ui, pal),
+        OptionsTab::About => render_about_section(ui, pal),
+    }
 }
 
-fn render_appearance_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
-    section_header(ui, pal, "APARIENCIA");
-
-    let win_hex = read_windows_accent_hex();
-    let win_acc_on = state.config.use_windows_accent;
-
-    egui::Frame::new()
-        .fill(pal.surface_elevated)
-        .stroke(Stroke::new(1.0, pal.outline))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::same(12))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-
-            // 1. Tema con control segmentado (Claro · Oscuro · Sistema)
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Tema")
-                        .font(semibold(14.0))
-                        .color(pal.on_surface),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    egui::Frame::new()
-                        .fill(pal.surface)
-                        .stroke(Stroke::new(1.0, pal.outline))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(2))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                let choices = [
-                                    ("system", Icon::Contrast, "Sistema"),
-                                    ("dark", Icon::Moon, "Oscuro"),
-                                    ("light", Icon::Sun, "Claro"),
-                                ];
-                                for (mode_k, ic, lbl) in choices {
-                                    let active = state.config.theme_mode == mode_k;
-                                    let fg = if active {
-                                        pal.on_accent
-                                    } else {
-                                        pal.on_surface_muted
-                                    };
-                                    let lbl_gal = ui.painter().layout_no_wrap(
-                                        lbl.to_string(),
-                                        FontId::proportional(11.0),
-                                        fg,
-                                    );
-                                    let w = (lbl_gal.size().x + 34.0).max(66.0);
-                                    let (r, resp) =
-                                        ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
-                                    if resp.hovered() {
-                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
-                                    if active {
-                                        ui.painter().rect_filled(
-                                            r,
-                                            CornerRadius::same(8),
-                                            pal.accent,
-                                        );
-                                    }
-                                    paint_glyph(
-                                        ui.painter(),
-                                        Pos2::new(r.left() + 14.0, r.center().y),
-                                        ic,
-                                        14.0,
-                                        fg,
-                                    );
-                                    ui.painter().galley(
-                                        Pos2::new(
-                                            r.left() + 24.0,
-                                            r.center().y - lbl_gal.size().y * 0.5,
-                                        ),
-                                        lbl_gal,
-                                        fg,
-                                    );
-                                    if resp.clicked() && state.config.theme_mode != mode_k {
-                                        // Diferir el cambio al inicio del siguiente frame de ROOT para que
-                                        // ambas ventanas y scrollbars cambien al mismo tiempo.
-                                        state.pending_theme_mode = Some(mode_k.to_string());
-                                        ui.ctx().request_repaint_of(ViewportId::ROOT);
-                                        ui.ctx().request_repaint();
-                                    }
-                                }
-                            });
-                        });
-                });
-            });
-
-            ui.add_space(10.0);
-            paint_divider(ui, pal);
-            ui.add_space(10.0);
-
-            // 2. Color de acento de Windows (chip hex + switch)
-            let row_w = ui.available_width();
-            let mut toggle_win_acc = false;
-            ui.allocate_ui_with_layout(
-                Vec2::new(row_w, 36.0),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(
-                            RichText::new("Color de acento de Windows")
-                                .font(semibold(13.5))
-                                .color(pal.on_surface),
-                        );
-                        ui.label(
-                            RichText::new("Usa automáticamente el acento del sistema")
-                                .size(11.5)
-                                .color(pal.on_surface_muted),
-                        );
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if toggle_switch(ui, pal, win_acc_on, "Usar color de acento de Windows") {
-                            toggle_win_acc = true;
-                        }
-                        ui.add_space(8.0);
-                        let (wr, wg, wb) = parse_hex_rgb(&win_hex);
-                        paint_color_hex_chip(ui, pal, Color32::from_rgb(wr, wg, wb), &win_hex);
-                    });
-                },
-            );
-            if toggle_win_acc {
-                state.config.use_windows_accent = !state.config.use_windows_accent;
-                state.config.save();
-                ui.ctx().request_repaint_of(ViewportId::ROOT);
-                ui.ctx().request_repaint();
-            }
-
-            ui.add_space(10.0);
-            paint_divider(ui, pal);
-            ui.add_space(10.0);
-
-            // 3. Color personalizado (PaletteStripConfig del componente color-picker con ícono Lucide)
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Color personalizado")
-                        .size(12.5)
-                        .color(pal.on_surface_muted),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.horizontal(|ui| {
-                        let strip_config = PaletteStripConfig {
-                            source: PaletteStripSource::Presets(vec![
-                                "#3B82F6".to_string(),
-                                "#EF4444".to_string(),
-                                "#10B981".to_string(),
-                                "#8B5CF6".to_string(),
-                                "#EC4899".to_string(),
-                                "#F59E0B".to_string(),
-                            ]),
-                            max_items: 6,
-                            orientation: StripOrientation::Horizontal,
-                            trigger_position: TriggerPosition::End,
-                            trigger_icon: PickerIcon::font_glyph(Icon::Pipette.unicode(), Some("icons")),
-                            item_size: 26.0,
-                            spacing: 6.0,
-                            item_shape: SwatchShape::Circle,
-                            corner_radius: 8,
-                            outline: SwatchOutlineMode::OnLowContrast,
-                            active_tint: !win_acc_on,
-                        };
-                        let cp_pal = to_color_picker_palette(pal);
-                        let cur_hex = if win_acc_on {
-                            ""
-                        } else {
-                            state.config.custom_accent_hex.as_str()
-                        };
-                        match render_color_palette_strip(
-                            ui,
-                            &cp_pal,
-                            cur_hex,
-                            &strip_config,
-                            &mut state.color_picker_state,
-                        ) {
-                            PaletteStripAction::Selected(hex) => {
-                                state.config.use_windows_accent = false;
-                                state.config.custom_accent_hex = hex.clone();
-                                state.accent_hex_buf = hex;
-                                state.color_picker_state.open = false;
-                                state.config.save();
-                                ui.ctx().request_repaint_of(ViewportId::ROOT);
-                                ui.ctx().request_repaint();
-                            }
-                            PaletteStripAction::TogglePicker(_) => {
-                                if state.color_picker_state.open {
-                                    state
-                                        .color_picker_state
-                                        .load_hex(&state.config.custom_accent_hex);
-                                }
-                            }
-                            PaletteStripAction::None => {}
-                        }
-                    });
-                });
-            });
-        });
+fn render_appearance_tab(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
+    let mut ts = state.config.theme_settings();
+    let prev_mode = ts.mode;
+    if render_appearance_section(ui, pal, &mut ts) {
+        if ts.mode != prev_mode {
+            let next_mode = match ts.mode {
+                ThemeMode::Light => "light",
+                ThemeMode::System => "system",
+                ThemeMode::Dark => "dark",
+            };
+            // Diferir el cambio de tema al inicio del siguiente frame de ROOT para que
+            // ambas ventanas y scrollbars cambien al mismo tiempo.
+            let prev_mode_str = state.config.theme_mode.clone();
+            state.config.apply_theme_settings(&ts);
+            state.config.theme_mode = prev_mode_str;
+            state.pending_theme_mode = Some(next_mode.to_string());
+        } else {
+            state.config.apply_theme_settings(&ts);
+        }
+        state.config.save();
+        ui.ctx().request_repaint_of(ViewportId::ROOT);
+        ui.ctx().request_repaint();
+    }
 }
 
 fn render_system_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
@@ -2312,140 +1850,20 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
 
 fn render_about_section(ui: &mut egui::Ui, pal: &ThemePalette) {
     section_header(ui, pal, "ACERCA DE");
-    egui::Frame::new()
-        .fill(pal.surface_elevated)
-        .stroke(Stroke::new(1.0, pal.outline))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::same(14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(crate::config::APP_NAME)
-                    .font(semibold(16.0))
-                    .color(pal.on_surface),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(format!(
-                    "Versión {} · Rust + egui 0.37 + axum",
-                    env!("CARGO_PKG_VERSION")
-                ))
-                .monospace()
-                .size(11.5)
-                .color(pal.on_surface_muted),
-            );
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(
-                    "Servidor HTTP local embebido, gestor de túneles, GitHub Gist y compartidos multi-carpeta con control de acceso y árbol interactivo.",
-                )
-                .size(12.0)
-                .color(pal.on_surface_muted),
-            );
-        });
-}
-
-fn to_color_picker_palette(pal: &ThemePalette) -> ColorPickerPalette {
-    ColorPickerPalette {
-        is_dark: pal.is_dark,
-        surface: pal.surface,
-        surface_card: pal.surface_card,
-        surface_elevated: pal.surface_elevated,
-        on_surface: pal.on_surface,
-        on_surface_muted: pal.on_surface_muted,
-        outline: pal.outline,
-        outline_variant: pal.outline_variant,
-        accent: pal.accent,
-        on_accent: pal.on_accent,
-        accent_soft: pal.accent_soft,
-        accent_on_soft: pal.accent_on_soft,
-        accent_border: pal.accent_border,
-        has_low_surface_contrast: color_picker::is_low_surface_contrast(
-            pal.accent,
-            pal.surface_card,
-        ),
-    }
-}
-
-fn render_hsv_color_popover(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
-    let config = ColorPickerConfig {
-        show_title: true,
-        show_reset: true,
-        show_close: false,
-        close_style: CloseButtonStyle::Neutral,
-        reset_style: ResetButtonStyle::IconAndText,
-        icons: ColorPickerIcons {
-            reset: PickerIcon::font_glyph(Icon::RotateCw.unicode(), Some("icons")),
-            close: PickerIcon::font_glyph(Icon::X.unicode(), Some("icons")),
-        },
-        panel_shape: PanelShape::Panel2D,
-        color_model: PickerColorModel::Hsv,
-        gamut: ColorGamut::Rgb,
-        panel_2d_height: 108.0,
-        min_height: None,
-        info_fields: InfoFieldsConfig {
-            hex: true,
-            rgb: true,
-            cmyk: false,
-            lab: false,
-        },
-        info_style: ColorInfoStyle::Detailed,
-        rgb_layout: RgbLayout::Single,
-        surface_contrast_protection: true,
-        adaptive_contrast: false,
-        show_contrast_preview: true,
-        contrast_preview_items: ContrastPreviewItems {
-            button: true,
-            switch: true,
-            pill: true,
-        },
-        contrast_preview_pill_icon: PickerIcon::font_glyph(Icon::Palette.unicode(), Some("icons")),
-        contrast_status_style: ContrastStatusStyle::Badge,
-        fonts: ColorPickerFonts::default(),
-        multicolor: false,
-        max_gradient_colors: 5,
-        show_gradient_accent: true,
-        show_recents: true,
-        hide_recents_when_empty: false,
-        recents_count: RecentsCountMode::AutoFit { rows: 1 },
-        recents_style: RecentsStyle::Stacked,
-        recents_shape: SwatchShape::Circle,
-        swatch_shape: SwatchShape::RoundedRect,
-        swatch_outline: SwatchOutlineMode::OnLowContrast,
-        swatch_size: None,
-        buttons_style: ActionButtonsStyle::EqualFullWidth,
-        buttons_gap: 6.0,
-        buttons_height: None,
-        buttons_width: None,
-        buttons_split_edges: false,
-        select_all_on_input_click: true,
-        close_on_click_outside: true,
-        popover_align: PopoverHorizontalAlign::Left,
-        popover_placement: PopoverVerticalPlacement::Auto,
-        corners: CornerRadiiConfig {
-            card: 10,
-            sv_panel: 8,
-            hue_bar: 7,
-            swatch: 8,
-            recents: 6,
-            inputs: 8,
-            buttons: 8,
-        },
-    };
-
-    let cp_pal = to_color_picker_palette(pal);
-    let labels = ColorPickerLabels::es();
-
-    if let ColorPickerAction::Applied(final_hex) = cp_render_hsv_color_popover(
-        ui,
-        &mut state.color_picker_state,
-        &cp_pal,
-        &labels,
-        &config,
-    ) {
-        state.config.use_windows_accent = false;
-        state.config.custom_accent_hex = final_hex.clone();
-        state.accent_hex_buf = final_hex;
-        state.config.save();
-    }
+    ui.label(
+        RichText::new(format!(
+            "{} v{} (studio-ui v{STUDIO_UI_VERSION})",
+            crate::config::APP_NAME,
+            env!("CARGO_PKG_VERSION")
+        ))
+        .font(semibold(13.5))
+        .color(pal.on_surface),
+    );
+    ui.label(
+        RichText::new(
+            "Servidor HTTP local embebido, gestor de túneles, GitHub Gist y compartidos multi-carpeta con control de acceso y árbol interactivo.",
+        )
+        .size(12.0)
+        .color(pal.on_surface_muted),
+    );
 }

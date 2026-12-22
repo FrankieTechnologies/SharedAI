@@ -1,6 +1,6 @@
 [package]
 name = "sharedxai"
-version = "0.15.0"
+version = "0.15.1"
 edition = "2021"
 description = "Comparte carpetas locales para IA mediante servidor HTTP embebido, túneles o GitHub Gists"
 
@@ -9,13 +9,11 @@ anyhow = "1.0"
 axum = "0.8"
 base64 = "0.22"
 chrono = "0.4"
-color-picker = { path = "../../TEMPLATES/color-picker" }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts"] }
 egui = "0.37"
 egui_extras = { version = "0.37", features = ["svg"] }
 flate2 = "1.0"
 globset = "0.4"
-lucide-icons = "1.94"
 mime_guess = "2.0"
 open = "5.3"
 rand = "0.8"
@@ -25,6 +23,7 @@ rfd = "0.15"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
+studio-ui = { path = "../../TEMPLATES/studio-ui", default-features = false, features = ["color-picker", "image-icons", "svg"] }
 tokio = { version = "1.41", features = ["full"] }
 urlencoding = "2.1"
 which = "7.0"
@@ -34,14 +33,13 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 tray-icon = "0.27"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
-    "Win32_Graphics_Dwm",
-    "Win32_Graphics_Gdi",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Registry",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_WindowsAndMessaging",
 ] }
+
+[build-dependencies]
+studio-build = { path = "../../TEMPLATES/studio-build" }
 
 [profile.release]
 opt-level = 3

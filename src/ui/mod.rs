@@ -14,11 +14,6 @@ pub mod theme;
 pub mod tray;
 pub mod widgets;
 
-use crate::platform::{
-    apply_win32_dwm_to_title, build_placeholder_icon_rgba, configure_tray_popup_win32,
-    current_tray_input_mask_win32, hide_tray_popup_win32, hide_window_win32,
-    restore_main_window_win32, show_tray_popup_at_win32,
-};
 use crate::ui::icons::setup_fonts;
 use crate::ui::screenshots::ScreenshotRunner;
 use crate::ui::settings_modal::{
@@ -26,7 +21,7 @@ use crate::ui::settings_modal::{
 };
 use crate::ui::shell::render_main_viewport;
 use crate::ui::state::{AppState, AppTab};
-use crate::ui::theme::apply_egui_visuals;
+use crate::ui::theme::{apply_egui_visuals, sync_ui_visuals};
 use crate::ui::tray::{
     estimate_tray_height, render_tray_viewport, TRAY_POPUP_WIDTH, TRAY_VIEWPORT_ID,
 };
@@ -34,19 +29,60 @@ use eframe::egui;
 use egui::{Pos2, ViewportBuilder, ViewportCommand, ViewportId};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use studio_ui::apply_win32_dwm_to_title;
+use studio_ui::platform::{
+    configure_tray_popup_win32, current_tray_input_mask_win32, hide_tray_popup_win32,
+    restore_main_window_win32, show_tray_popup_at_win32,
+};
+
+include!(concat!(env!("OUT_DIR"), "/studio_icons.rs"));
 
 const APP_TITLE: &str = crate::config::APP_NAME;
 const TRAY_WIN_TITLE: &str = concat!(crate::app_name!(), " - Tray");
+
+fn build_placeholder_icon_rgba() -> Vec<u8> {
+    let w = 32usize;
+    let h = 32usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let fx = x as f32 + 0.5;
+            let fy = y as f32 + 0.5;
+            let dx = (fx - 16.0).abs() - 10.0;
+            let dy = (fy - 16.0).abs() - 10.0;
+            let dist = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - 5.0;
+            if dist <= 0.0 {
+                let idx = (y * w + x) * 4;
+                rgba[idx] = 59;
+                rgba[idx + 1] = 130;
+                rgba[idx + 2] = 246;
+                rgba[idx + 3] = 255;
+
+                let d1 = (fx - 11.0).hypot(fy - 16.0);
+                let d2 = (fx - 21.0).hypot(fy - 10.5);
+                let d3 = (fx - 21.0).hypot(fy - 21.5);
+                if d1 <= 2.6 || d2 <= 2.6 || d3 <= 2.6 {
+                    rgba[idx] = 255;
+                    rgba[idx + 1] = 255;
+                    rgba[idx + 2] = 255;
+                }
+            }
+        }
+    }
+    rgba
+}
 
 #[cfg(windows)]
 fn setup_windows_tray(
     ctx: egui::Context,
     core: Arc<Mutex<AppState>>,
     icon_rgba: Vec<u8>,
+    icon_w: u32,
+    icon_h: u32,
 ) -> Option<tray_icon::TrayIcon> {
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let icon = Icon::from_rgba(icon_rgba, 32, 32).ok()?;
+    let icon = Icon::from_rgba(icon_rgba, icon_w, icon_h).ok()?;
     let tray = TrayIconBuilder::new()
         .with_tooltip(APP_TITLE)
         .with_icon(icon)
@@ -143,13 +179,20 @@ pub fn run_app(
     initial_visible: bool,
     screenshot_dir: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
-    let icon_rgba = build_placeholder_icon_rgba();
-    let window_icon = Arc::new(egui::IconData {
-        rgba: icon_rgba.clone(),
-        width: 32,
-        height: 32,
-    });
-    let options_icon = window_icon.clone();
+    let window_icon = APP_ICONS
+        .and_then(|set| set.window_icon_data())
+        .unwrap_or_else(|| {
+            Arc::new(egui::IconData {
+                rgba: build_placeholder_icon_rgba(),
+                width: 32,
+                height: 32,
+            })
+        });
+
+    #[cfg(windows)]
+    let (tray_rgba, tray_w, tray_h) = APP_ICONS
+        .and_then(|set| set.tray_icon_rgba())
+        .unwrap_or_else(|| (build_placeholder_icon_rgba(), 32, 32));
 
     let mut native_options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -179,7 +222,7 @@ pub fn run_app(
 
             #[cfg(windows)]
             let tray = if screenshot_dir.is_none() {
-                setup_windows_tray(cc.egui_ctx.clone(), core.clone(), icon_rgba)
+                setup_windows_tray(cc.egui_ctx.clone(), core.clone(), tray_rgba, tray_w, tray_h)
             } else {
                 None
             };
@@ -187,7 +230,6 @@ pub fn run_app(
 
             Ok(Box::new(SharedxAiApp {
                 core,
-                options_icon,
                 #[cfg(windows)]
                 tray,
                 #[cfg(windows)]
@@ -201,7 +243,6 @@ pub fn run_app(
 
 struct SharedxAiApp {
     core: Arc<Mutex<AppState>>,
-    options_icon: Arc<egui::IconData>,
     #[cfg(windows)]
     tray: Option<tray_icon::TrayIcon>,
     #[cfg(windows)]
@@ -249,10 +290,9 @@ impl Drop for SharedxAiApp {
 
 impl eframe::App for SharedxAiApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        self.core
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .palette()
+        let g = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        g.last_visuals_pal
+            .unwrap_or_else(|| g.palette())
             .surface
             .to_normalized_gamma_f32()
     }
@@ -276,19 +316,18 @@ impl eframe::App for SharedxAiApp {
                 ctx.send_viewport_cmd(ViewportCommand::Focus);
             }
 
-            // Interceptar cierre de ventana del SO para ocultar a la bandeja si está habilitado
             if ctx.input(|i| i.viewport().close_requested()) {
                 if !g.should_quit && g.config.minimize_to_tray_on_close {
                     ctx.send_viewport_cmd(ViewportCommand::CancelClose);
                     g.main_visible = false;
                     ctx.send_viewport_cmd(ViewportCommand::Visible(false));
                 } else {
-                    g.settings_open = false;
+                    g.options_win.close();
                     g.tray_open = false;
                     g.tray_paint_stage = 0;
                     g.stop_all();
                     hide_tray_popup_win32(TRAY_WIN_TITLE);
-                    hide_window_win32(OPTIONS_WIN_TITLE);
+                    hide_tray_popup_win32(OPTIONS_WIN_TITLE);
                 }
             }
 
@@ -305,7 +344,6 @@ impl eframe::App for SharedxAiApp {
                 || (g.active_tab == AppTab::Shares && g.selected_share_id.is_some())
                 || !g.main_visible;
 
-            // Drag & drop: en Compartidos agrega cada carpeta arrastrada como un nuevo shared activo
             let dropped = ctx.input(|i| i.raw.dropped_files.clone());
             for file in dropped {
                 let path = file.path();
@@ -337,7 +375,7 @@ impl eframe::App for SharedxAiApp {
                 apply_egui_visuals(ctx, &pal);
                 g.last_visuals_pal = Some(pal);
                 ctx.request_repaint_of(ViewportId::ROOT);
-                if g.settings_open {
+                if g.options_win.open {
                     ctx.request_repaint_of(ViewportId::from_hash_of(OPTIONS_VIEWPORT_ID));
                 }
                 if g.tray_open {
@@ -345,19 +383,12 @@ impl eframe::App for SharedxAiApp {
                 }
             }
 
-            let dwm_key = (pal.is_dark, pal.outline);
+            let dwm_key = (pal.is_dark, pal.surface, pal.outline);
             if g.last_dwm_key != Some(dwm_key) {
-                // Al cambiar de tema con la ventana ya visible, diferir 1 frame el borde DWM
-                // para que Windows no pinte la línea del nuevo tema antes de que OpenGL presente
-                // el framebuffer actualizado.
                 if visuals_just_changed && g.last_dwm_key.is_some() {
                     ctx.request_repaint_of(ViewportId::ROOT);
                 } else {
-                    apply_win32_dwm_to_title(
-                        APP_TITLE,
-                        (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-                        pal.is_dark,
-                    );
+                    apply_win32_dwm_to_title(APP_TITLE, &pal);
                     g.last_dwm_key = Some(dwm_key);
                 }
             }
@@ -376,7 +407,6 @@ impl eframe::App for SharedxAiApp {
         }
 
         if !is_screenshot_mode {
-            // Mantener el viewport del menú contextual del tray pre-creado en memoria (sin destello al abrir).
             let tray_id = ViewportId::from_hash_of(TRAY_VIEWPORT_ID);
             let pos = if tray_open {
                 tray_pos.unwrap_or(Pos2::new(900.0, 420.0))
@@ -404,16 +434,16 @@ impl eframe::App for SharedxAiApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        // Sincronizar el estilo local de ROOT con el global recién actualizado en `logic()`
-        // para que widgets nativos como ScrollArea cambien en el mismo frame.
         ui.set_style(ctx.global_style());
         let is_screenshot_mode = self.screenshot_runner.is_some();
         {
             let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
+            let pal = g.palette();
+            sync_ui_visuals(ui, &pal);
             render_main_viewport(&mut g, &ctx, ui, is_screenshot_mode);
         }
         if !is_screenshot_mode {
-            render_options_viewport(&self.core, &ctx, &self.options_icon);
+            render_options_viewport(&self.core, &ctx);
         }
     }
 }

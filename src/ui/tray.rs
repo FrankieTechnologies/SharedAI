@@ -1,8 +1,3 @@
-use crate::platform::{
-    apply_win32_dwm_to_title, configure_tray_popup_win32, hide_tray_popup_win32, hide_window_win32,
-    is_cursor_in_window_win32, poll_tray_input_edges_win32, restore_main_window_win32,
-    show_tray_popup_at_win32, uncloak_window_win32,
-};
 use crate::ui::icons::{cap_center_offset_y, paint_glyph, Icon};
 use crate::ui::settings_modal::OPTIONS_WIN_TITLE;
 use crate::ui::state::{AppState, AppTab};
@@ -14,6 +9,12 @@ use egui::{
 };
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use studio_ui::apply_win32_dwm_to_title;
+use studio_ui::platform::{
+    configure_tray_popup_win32, hide_tray_popup_win32, is_cursor_in_window_win32,
+    poll_tray_input_edges_win32, restore_main_window_win32, show_tray_popup_at_win32,
+    uncloak_window_win32,
+};
 
 pub const TRAY_POPUP_WIDTH: f32 = 296.0;
 pub const TRAY_VIEWPORT_ID: &str = "sharedxai_tray_popup_viewport";
@@ -109,11 +110,7 @@ pub fn render_tray_viewport(
         let dwm_key = (pal.is_dark, pal.outline);
         if g.last_dwm_tray_key != Some(dwm_key) {
             g.last_dwm_tray_key = Some(dwm_key);
-            apply_win32_dwm_to_title(
-                tray_title,
-                (pal.outline.r(), pal.outline.g(), pal.outline.b()),
-                pal.is_dark,
-            );
+            apply_win32_dwm_to_title(tray_title, &pal);
             configure_tray_popup_win32(tray_title);
         }
 
@@ -454,8 +451,7 @@ pub fn render_tray_viewport(
                 ) {
                     close_tray_popup(core, tray_title);
                     let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
-                    g.settings_open = true;
-                    g.options_want_focus = true;
+                    g.options_win.open();
                     drop(g);
                     ctx.request_repaint_of(ViewportId::ROOT);
                 }
@@ -477,10 +473,10 @@ pub fn render_tray_viewport(
                     close_tray_popup(core, tray_title);
                     let mut g = core.lock().unwrap_or_else(|e| e.into_inner());
                     g.should_quit = true;
-                    g.settings_open = false;
+                    g.options_win.close();
                     g.stop_all();
                     drop(g);
-                    hide_window_win32(OPTIONS_WIN_TITLE);
+                    hide_tray_popup_win32(OPTIONS_WIN_TITLE);
                     ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
                     ctx.request_repaint_of(ViewportId::ROOT);
                 }

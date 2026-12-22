@@ -25,24 +25,24 @@ const SHOTS: &[ShotSpec] = &[
     ShotSpec {
         filename: "01_tuneles.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Tunnel;
         },
     },
     ShotSpec {
         filename: "02_sidebar_expandida.png",
         configure: |s| {
-            s.settings_open = false;
+            s.options_win.open = false;
             s.active_tab = AppTab::Tunnel;
-            s.sidebar_expanded = true;
+            s.sidebar.expanded = true;
         },
     },
     ShotSpec {
         filename: "03_compartidos_principal.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Shares;
             s.share_right_view = ShareRightView::Overview;
             s.selected_profile_id = None;
@@ -51,8 +51,8 @@ const SHOTS: &[ShotSpec] = &[
     ShotSpec {
         filename: "04_compartidos_usuarios.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Shares;
             s.share_right_view = ShareRightView::Users;
         },
@@ -60,8 +60,8 @@ const SHOTS: &[ShotSpec] = &[
     ShotSpec {
         filename: "04b_compartidos_editar_global.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Shares;
             s.global_req_password = true;
             s.global_pw_buf = "global-pass".to_string();
@@ -71,8 +71,8 @@ const SHOTS: &[ShotSpec] = &[
     ShotSpec {
         filename: "04c_compartidos_crear_usuario.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Shares;
             s.editing_user_id = None;
             s.user_label_buf = "Carlos (Diseño)".to_string();
@@ -87,8 +87,8 @@ const SHOTS: &[ShotSpec] = &[
     ShotSpec {
         filename: "04d_compartidos_editar_usuario.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Shares;
             s.editing_user_id = Some("pw_dev".to_string());
             s.user_label_buf = "Equipo Dev".to_string();
@@ -103,8 +103,8 @@ const SHOTS: &[ShotSpec] = &[
     ShotSpec {
         filename: "05_compartidos_arbol.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Shares;
             s.share_right_view = ShareRightView::Tree;
             s.selected_profile_id = Some("pw_guest".to_string());
@@ -114,41 +114,41 @@ const SHOTS: &[ShotSpec] = &[
     ShotSpec {
         filename: "06_github_gist.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Gist;
         },
     },
     ShotSpec {
         filename: "07_actividad_logs.png",
         configure: |s| {
-            s.settings_open = false;
-            s.sidebar_expanded = false;
+            s.options_win.open = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Logs;
         },
     },
     ShotSpec {
         filename: "08_config_apariencia.png",
         configure: |s| {
-            s.sidebar_expanded = false;
+            s.sidebar.expanded = false;
             s.active_tab = AppTab::Shares;
-            s.settings_open = true;
+            s.options_win.open = true;
             s.options_tab = OptionsTab::Appearance;
         },
     },
     ShotSpec {
         filename: "09_config_sistema.png",
         configure: |s| {
-            s.sidebar_expanded = false;
-            s.settings_open = true;
+            s.sidebar.expanded = false;
+            s.options_win.open = true;
             s.options_tab = OptionsTab::System;
         },
     },
     ShotSpec {
         filename: "10_config_filtros.png",
         configure: |s| {
-            s.sidebar_expanded = false;
-            s.settings_open = true;
+            s.sidebar.expanded = false;
+            s.options_win.open = true;
             s.options_tab = OptionsTab::Exclusions;
             s.editing_github_token = false;
         },

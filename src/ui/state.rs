@@ -18,13 +18,14 @@ use crate::core::sync::{
     SyncMountRegistry, SyncServerRuntime, SyncStatus,
 };
 use crate::core::tunnel::{spawn_tunnel, RunningTunnel, TunnelEvent, TunnelProvider};
-use crate::platform::{is_windows_autostart_enabled, set_windows_autostart};
 use crate::ui::theme::ThemePalette;
 use chrono::Local;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
+use studio_ui::platform::{is_windows_autostart_enabled, set_windows_autostart};
+use studio_ui::{OptionsWindowState, SidebarState};
 use tokio::sync::mpsc;
 
 pub const AUTOSTART_REG_NAME: &str = "SharedxAI";
@@ -136,11 +137,10 @@ pub struct AppState {
     pub rt: tokio::runtime::Handle,
     pub config: AppConfig,
     pub active_tab: AppTab,
-    pub sidebar_expanded: bool,
-    pub settings_open: bool,
+    pub sidebar: SidebarState,
+    pub options_win: OptionsWindowState,
     pub options_tab: OptionsTab,
     pub autostart_enabled: bool,
-    pub accent_hex_buf: String,
 
     // Ventana y bandeja del sistema
     pub main_visible: bool,
@@ -296,15 +296,8 @@ pub struct AppState {
 
     // Cache visual y ventana de Opciones
     pub pending_theme_mode: Option<String>,
-    pub options_want_focus: bool,
-    pub options_reveal_frames: u8,
-    pub options_target_pos: Option<egui::Pos2>,
-    pub options_sidebar_compact: bool,
-    pub color_picker_state: color_picker::ColorPickerState,
     pub last_visuals_pal: Option<ThemePalette>,
-    pub last_opts_visuals_pal: Option<ThemePalette>,
-    pub last_dwm_key: Option<(bool, egui::Color32)>,
-    pub last_dwm_opts_key: Option<(bool, egui::Color32)>,
+    pub last_dwm_key: Option<(bool, egui::Color32, egui::Color32)>,
 }
 
 impl AppState {
@@ -372,8 +365,7 @@ impl AppState {
         let token_buf = config.custom_token.clone();
         let cf_named_buf = config.cf_named_token.clone();
         let cf_named_domain_buf = config.cf_named_domain.clone();
-        let accent_hex_buf = config.custom_accent_hex.clone();
-        let color_picker_state = color_picker::ColorPickerState::from_hex(&accent_hex_buf);
+        let options_sidebar_compact = config.options_sidebar_compact;
         let exclusions_buf =
             Self::format_exclusions_buf(&config.ignored_dirs, &config.ignored_files);
         let max_kb_buf = (config.max_file_bytes / 1024).to_string();
@@ -382,11 +374,10 @@ impl AppState {
             rt,
             config,
             active_tab: AppTab::Tunnel,
-            sidebar_expanded: false,
-            settings_open: false,
+            sidebar: SidebarState::default(),
+            options_win: OptionsWindowState::with_sidebar_compact(options_sidebar_compact),
             options_tab: OptionsTab::Appearance,
             autostart_enabled,
-            accent_hex_buf,
             main_visible: initial_visible,
             main_want_focus: false,
             should_quit: false,
@@ -518,17 +509,9 @@ impl AppState {
             edit_sync_cache_buf: String::new(),
             share_sync_pw_buf: String::new(),
             pending_theme_mode: None,
-            options_want_focus: false,
-            options_reveal_frames: 0,
-            options_target_pos: None,
-            options_sidebar_compact: true,
-            color_picker_state,
             last_visuals_pal: None,
-            last_opts_visuals_pal: None,
             last_dwm_key: None,
-            last_dwm_opts_key: None,
         };
-        state.options_sidebar_compact = state.config.options_sidebar_compact;
 
         if state.selected_share_id.is_some() {
             state.refresh_selected_tree();
@@ -561,16 +544,11 @@ impl AppState {
     }
 
     pub fn palette(&self) -> ThemePalette {
-        let accent_hex = if self.config.use_windows_accent {
-            crate::platform::read_windows_accent_hex()
-        } else {
-            self.config.custom_accent_hex.clone()
-        };
-        ThemePalette::from_config(&self.config.theme_mode, &accent_hex)
+        ThemePalette::from_theme_settings(&self.config.theme_settings())
     }
 
     pub fn set_autostart(&mut self, enabled: bool) {
-        if set_windows_autostart(AUTOSTART_REG_NAME, enabled) {
+        if set_windows_autostart(AUTOSTART_REG_NAME, enabled, Some("--background")) {
             self.autostart_enabled = enabled;
             self.config.autostart_with_windows = enabled;
             self.config.save();
