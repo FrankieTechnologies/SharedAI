@@ -843,8 +843,47 @@ pub(crate) fn render_cf_worker_copy_js_btn(
     ) {
         let ts_host = crate::core::tunnel::detect_tailscale_dns_name()
             .unwrap_or_else(|| "tu-pc.tailnet.ts.net".to_string());
+        let app_name = crate::config::APP_NAME;
         let worker_script = format!(
-            "export default {{\n  async fetch(request) {{\n    const upstream = \"https://{ts_host}:8443\";\n    const inUrl = new URL(request.url);\n    const target = upstream + inUrl.pathname + inUrl.search;\n    const headers = new Headers(request.headers);\n    headers.set(\"X-Public-Origin\", inUrl.origin);\n    return fetch(new Request(target, {{\n      method: request.method,\n      headers,\n      body: request.method === \"GET\" || request.method === \"HEAD\" ? undefined : request.body,\n      redirect: \"manual\"\n    }}));\n  }}\n}};"
+            r#"const OFFLINE_HTML = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Servidor sin conexión — {app_name}</title><style>*,*::before,*::after{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#121212;color:#f3f0ef;font-family:system-ui,-apple-system,sans-serif;padding:20px}}.card{{width:100%;max-width:440px;background:#1e1e1e;border:1px solid #313030;border-radius:14px;padding:28px 26px 22px;text-align:center;box-shadow:0 18px 42px rgba(0,0,0,.45)}}.ic{{width:54px;height:54px;margin:0 auto 14px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.35);color:#f87171}}.ic svg{{width:26px;height:26px}}.badge{{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;padding:3px 10px;border-radius:999px;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.35);color:#f87171;margin-bottom:12px}}h1{{margin:0 0 10px;font-size:20px;line-height:1.25}}p{{margin:0 0 20px;font-size:13.5px;line-height:1.55;color:#adabaa}}.btn{{display:inline-flex;align-items:center;justify-content:center;width:100%;background:#3b82f6;color:#fff;border:none;border-radius:9px;padding:10px 16px;font-size:13.5px;font-weight:600;cursor:pointer}}.btn:hover{{background:#2563eb}}.foot{{margin-top:20px;padding-top:14px;border-top:1px solid #2b2a2a;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:#787574}}.code{{font-family:ui-monospace,Consolas,monospace;background:#161616;border:1px solid #2b2a2a;padding:2px 7px;border-radius:6px;color:#adabaa}}</style></head><body><div class="card"><div class="ic"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></svg></div><div class="badge">SIN CONEXIÓN</div><h1>Servidor sin conexión</h1><p>El equipo que comparte esta carpeta está apagado o con el túnel detenido en este momento. Vuelve a intentarlo más tarde.</p><button class="btn" onclick="location.reload()">Reintentar</button><div class="foot"><span>{app_name}</span><span class="code">HTTP 503</span></div></div></body></html>`;
+
+function offlineResponse(request) {{
+  const accept = request.headers.get("accept") || "";
+  if (request.method === "GET" && accept.includes("text/html")) {{
+    return new Response(OFFLINE_HTML, {{
+      status: 503,
+      headers: {{ "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }}
+    }});
+  }}
+  return new Response(JSON.stringify({{ error: "offline", message: "Servidor sin conexión" }}), {{
+    status: 503,
+    headers: {{ "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }}
+  }});
+}}
+
+export default {{
+  async fetch(request) {{
+    const upstream = "https://{ts_host}:8443";
+    const inUrl = new URL(request.url);
+    const target = upstream + inUrl.pathname + inUrl.search;
+    const headers = new Headers(request.headers);
+    headers.set("X-Public-Origin", inUrl.origin);
+    try {{
+      const res = await fetch(new Request(target, {{
+        method: request.method,
+        headers,
+        body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+        redirect: "manual"
+      }}));
+      if (!res.headers.has("x-sharedxai-page") && (res.status === 502 || res.status === 503 || (res.status >= 520 && res.status <= 530))) {{
+        return offlineResponse(request);
+      }}
+      return res;
+    }} catch {{
+      return offlineResponse(request);
+    }}
+  }}
+}};"#
         );
         state.copy_text(&ui.ctx().clone(), "cf_worker_js", &worker_script);
     }

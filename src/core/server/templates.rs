@@ -1,9 +1,10 @@
 use super::{compute_share_signature, resolve_share_and_auth, AppState, AuthOutcome, ServerLogEvent};
+use crate::config::APP_NAME;
 use crate::core::scanner::{
     to_posix_rel, AUDIO_EXTS, DESIGN_EXTS, IMAGE_EXTS, PDF_EXTS, VIDEO_EXTS,
 };
 use crate::core::shares::SharedFolder;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use std::fs;
 use std::path::PathBuf;
@@ -429,6 +430,167 @@ pub(super) fn render_login_page(share: &SharedFolder, next_url: &str, wrong: boo
     ))
 }
 
+pub(super) enum StatusPageKind {
+    Paused {
+        share_name: String,
+        state_url: String,
+    },
+    InvalidLink,
+    RootBlocked,
+    NotFound {
+        back_url: Option<String>,
+    },
+}
+
+pub(super) fn render_status_page(kind: StatusPageKind) -> Response {
+    let (
+        status,
+        page_title,
+        badge_text,
+        heading,
+        description,
+        icon_svg,
+        accent_bg,
+        accent_border,
+        accent_color,
+        action_html,
+        extra_script,
+    ) = match kind {
+        StatusPageKind::Paused {
+            share_name,
+            state_url,
+        } => {
+            let safe_name = html_escape(&share_name);
+            let safe_state_js = state_url.replace('\\', "\\\\").replace('\'', "\\'");
+            let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><line x1='10' x2='10' y1='15' y2='9'/><line x1='14' x2='14' y1='15' y2='9'/></svg>";
+            let desc = format!(
+                "El compartido <strong>{safe_name}</strong> fue pausado por el propietario. En cuanto vuelva a activarse, esta página se recargará automáticamente."
+            );
+            let act = "<button type='button' class='btn' onclick='location.reload()'>Reintentar ahora</button><div class='live-hint'><span class='dot'></span>Comprobando reconexión cada 5s...</div>".to_string();
+            let script = format!(
+                "<script>setInterval(function(){{fetch('{safe_state_js}',{{cache:'no-store'}}).then(function(r){{if(r.status===200||r.status===401)location.reload();}}).catch(function(){{}});}},5000);</script>"
+            );
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("Compartido pausado — {APP_NAME}"),
+                "COMPARTIDO PAUSADO",
+                "Compartido pausado temporalmente",
+                desc,
+                svg,
+                "rgba(245,158,11,0.14)",
+                "rgba(245,158,11,0.35)",
+                "#fbbf24",
+                act,
+                script,
+            )
+        }
+        StatusPageKind::InvalidLink => {
+            let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M9 17H7A5 5 0 0 1 7 7'/><path d='M15 7h2a5 5 0 0 1 4 8'/><line x1='8' x2='12' y1='12' y2='12'/><line x1='2' x2='22' y1='2' y2='22'/></svg>";
+            let act = "<button type='button' class='btn-sec' onclick='location.reload()'>Reintentar</button>".to_string();
+            (
+                StatusCode::FORBIDDEN,
+                format!("Enlace no disponible — {APP_NAME}"),
+                "ACCESO NO DISPONIBLE",
+                "Enlace inválido o expirado",
+                "Esta sesión no existe, fue eliminada o el token secreto ya no es válido. Solicita un nuevo enlace al propietario.".to_string(),
+                svg,
+                "rgba(239,68,68,0.14)",
+                "rgba(239,68,68,0.35)",
+                "#f87171",
+                act,
+                String::new(),
+            )
+        }
+        StatusPageKind::RootBlocked => {
+            let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect width='18' height='11' x='3' y='11' rx='2' ry='2'/><path d='M7 11V7a5 5 0 0 1 10 0v4'/></svg>";
+            (
+                StatusCode::FORBIDDEN,
+                format!("Acceso restringido — {APP_NAME}"),
+                "ACCESO RESTRINGIDO",
+                "Enlace incompleto",
+                "Se requiere el enlace completo con el nombre de sesión y el token secreto para acceder a una carpeta compartida.".to_string(),
+                svg,
+                "rgba(59,130,246,0.14)",
+                "rgba(59,130,246,0.35)",
+                "#60a5fa",
+                String::new(),
+                String::new(),
+            )
+        }
+        StatusPageKind::NotFound { back_url } => {
+            let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/><path d='M14 2v4a2 2 0 0 0 2 2h4'/><path d='M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3'/><path d='M12 17h.01'/></svg>";
+            let act = match back_url {
+                Some(url) => format!(
+                    "<a class='btn' href='{}'>Volver al inicio del compartido</a>",
+                    html_escape(&url)
+                ),
+                None => "<button type='button' class='btn-sec' onclick='history.back()'>Volver atrás</button>".to_string(),
+            };
+            (
+                StatusCode::NOT_FOUND,
+                format!("No encontrado — {APP_NAME}"),
+                "ERROR 404",
+                "Página o archivo no encontrado",
+                "La ruta solicitada no existe, fue movida o está oculta para tu perfil. Verifica que la URL esté completa.".to_string(),
+                svg,
+                "rgba(99,102,241,0.14)",
+                "rgba(99,102,241,0.35)",
+                "#93c5fd",
+                act,
+                String::new(),
+            )
+        }
+    };
+
+    let code_num = status.as_u16();
+    let app_esc = html_escape(APP_NAME);
+    let html = format!(
+        "<!doctype html><html lang='es'><head><meta charset='utf-8'>\
+         <meta name='viewport' content='width=device-width,initial-scale=1'>\
+         <title>{}</title>\
+         <style>\
+           *,*::before,*::after{{box-sizing:border-box;}}\
+           body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#121212;color:#f3f0ef;font-family:system-ui,-apple-system,sans-serif;padding:20px;}}\
+           .card{{width:100%;max-width:440px;background:#1e1e1e;border:1px solid #313030;border-radius:14px;padding:28px 26px 22px;text-align:center;box-shadow:0 18px 42px rgba(0,0,0,.45);}}\
+           .ic-wrap{{width:54px;height:54px;margin:0 auto 14px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:{accent_bg};border:1px solid {accent_border};color:{accent_color};}}\
+           .ic-wrap svg{{width:26px;height:26px;}}\
+           .badge{{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;padding:3px 10px;border-radius:999px;background:{accent_bg};border:1px solid {accent_border};color:{accent_color};margin-bottom:12px;}}\
+           h1{{margin:0 0 10px;font-size:20px;line-height:1.25;color:#f3f0ef;}}\
+           p{{margin:0 0 20px;font-size:13.5px;line-height:1.55;color:#adabaa;}}\
+           p strong{{color:#f3f0ef;font-weight:600;}}\
+           .btn{{display:inline-flex;align-items:center;justify-content:center;width:100%;background:#3b82f6;color:#fff;border:none;border-radius:9px;padding:10px 16px;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:none;transition:background .15s;}}\
+           .btn:hover{{background:#2563eb;}}\
+           .btn-sec{{display:inline-flex;align-items:center;justify-content:center;width:100%;background:#262626;color:#f3f0ef;border:1px solid #3a3939;border-radius:9px;padding:10px 16px;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:none;transition:background .15s;}}\
+           .btn-sec:hover{{background:#303030;}}\
+           .live-hint{{margin-top:12px;display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#adabaa;}}\
+           .dot{{width:7px;height:7px;border-radius:50%;background:#fbbf24;display:inline-block;animation:pulse 1.6s infinite;}}\
+           @keyframes pulse{{0%,100%{{opacity:.35;}}50%{{opacity:1;}}}}\
+           .foot{{margin-top:20px;padding-top:14px;border-top:1px solid #2b2a2a;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:#787574;}}\
+           .code{{font-family:ui-monospace,Consolas,monospace;background:#161616;border:1px solid #2b2a2a;padding:2px 7px;border-radius:6px;color:#adabaa;}}\
+         </style></head><body>\
+         <div class='card'>\
+           <div class='ic-wrap'>{icon_svg}</div>\
+           <div class='badge'>{badge_text}</div>\
+           <h1>{heading}</h1>\
+           <p>{description}</p>\
+           {action_html}\
+           <div class='foot'><span>{app_esc}</span><span class='code'>HTTP {code_num}</span></div>\
+         </div>\
+         {extra_script}\
+         </body></html>",
+        html_escape(&page_title),
+    );
+
+    let mut resp = (status, Html(html)).into_response();
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+    );
+    resp.headers_mut()
+        .insert("x-sharedxai-page", HeaderValue::from_static("status"));
+    resp
+}
+
 pub(super) fn render_browse(
     state: &AppState,
     session: &str,
@@ -468,9 +630,15 @@ pub(super) fn render_browse(
                 };
                 return render_login_page(&share, &next, wrong_attempt).into_response();
             }
+            AuthOutcome::Paused { share_name } => {
+                let state_url = format!("/{session}/{token}/_state");
+                return render_status_page(StatusPageKind::Paused {
+                    share_name,
+                    state_url,
+                });
+            }
             AuthOutcome::Forbidden => {
-                return (StatusCode::FORBIDDEN, "Sesión o token inválido o expirado.")
-                    .into_response();
+                return render_status_page(StatusPageKind::InvalidLink);
             }
         };
 
@@ -486,13 +654,17 @@ pub(super) fn render_browse(
         (String::new(), root_canon.clone(), None, None)
     } else {
         let Some((rp, rc, t)) = share.resolve_virtual_path(rel_path) else {
-            return (StatusCode::FORBIDDEN, "Acceso denegado.").into_response();
+            return render_status_page(StatusPageKind::NotFound {
+                back_url: Some(format!("{}/", share.base_prefix())),
+            });
         };
         if !t.exists()
             || (!rp.is_empty()
                 && share.is_virtual_path_hidden(&rp, &rc, &t, &rules, profile.as_deref()))
         {
-            return (StatusCode::NOT_FOUND, "Ruta no encontrada.").into_response();
+            return render_status_page(StatusPageKind::NotFound {
+                back_url: Some(format!("{}/", share.base_prefix())),
+            });
         }
         let mp = if is_multi_root {
             rp.split('/').next().map(|s| s.to_string())

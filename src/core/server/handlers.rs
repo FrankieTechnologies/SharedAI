@@ -60,6 +60,13 @@ pub(super) async fn get_bundle(
             )
                 .into_response();
         }
+        AuthOutcome::Paused { .. } => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Este compartido está pausado temporalmente.",
+            )
+                .into_response();
+        }
         AuthOutcome::Forbidden => {
             return (StatusCode::FORBIDDEN, "Sesión o token inválido o expirado.").into_response();
         }
@@ -156,6 +163,9 @@ pub(super) async fn get_share_state(
             AuthOutcome::NeedPassword { .. } => {
                 return (StatusCode::UNAUTHORIZED, "{\"status\":\"auth\"}").into_response();
             }
+            AuthOutcome::Paused { .. } => {
+                return (StatusCode::SERVICE_UNAVAILABLE, "{\"status\":\"paused\"}").into_response();
+            }
             AuthOutcome::Forbidden => {
                 return (StatusCode::FORBIDDEN, "{\"status\":\"forbidden\"}").into_response();
             }
@@ -229,6 +239,13 @@ async fn serve_file(
             AuthOutcome::Allowed { share, profile, .. } => (share, profile),
             AuthOutcome::NeedPassword { .. } => {
                 return (StatusCode::UNAUTHORIZED, "Contraseña requerida.").into_response();
+            }
+            AuthOutcome::Paused { .. } => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Este compartido está pausado temporalmente.",
+                )
+                    .into_response();
             }
             AuthOutcome::Forbidden => {
                 return (StatusCode::FORBIDDEN, "Sesión o token inválido o expirado.")
@@ -592,6 +609,13 @@ async fn serve_zip_folder(
             AuthOutcome::NeedPassword { .. } => {
                 return (StatusCode::UNAUTHORIZED, "Contraseña requerida.").into_response();
             }
+            AuthOutcome::Paused { .. } => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Este compartido está pausado temporalmente.",
+                )
+                    .into_response();
+            }
             AuthOutcome::Forbidden => {
                 return (StatusCode::FORBIDDEN, "Sesión o token inválido o expirado.")
                     .into_response();
@@ -718,6 +742,13 @@ pub(super) async fn download_zip_selected(
             AuthOutcome::Allowed { share, profile, .. } => (share, profile),
             AuthOutcome::NeedPassword { .. } => {
                 return (StatusCode::UNAUTHORIZED, "Contraseña requerida.").into_response();
+            }
+            AuthOutcome::Paused { .. } => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Este compartido está pausado temporalmente.",
+                )
+                    .into_response();
             }
             AuthOutcome::Forbidden => {
                 return (StatusCode::FORBIDDEN, "Sesión o token inválido o expirado.")

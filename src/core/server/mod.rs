@@ -21,7 +21,7 @@ use serde::Deserialize;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use templates::render_login_page;
+use templates::{render_login_page, render_status_page, StatusPageKind};
 use tokio::sync::{mpsc, oneshot};
 
 #[derive(Clone, Debug)]
@@ -107,7 +107,8 @@ pub async fn start_server(
             sync_runtime,
             log_tx.clone(),
         ))
-        .merge(mcp_router(mcp_profiles, mcp_runtime, log_tx.clone()));
+        .merge(mcp_router(mcp_profiles, mcp_runtime, log_tx.clone()))
+        .fallback(not_found_fallback);
 
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
     let _ = log_tx.send(ServerLogEvent::Info(format!(
@@ -259,6 +260,9 @@ pub(super) enum AuthOutcome {
         share: Box<SharedFolder>,
         wrong_attempt: bool,
     },
+    Paused {
+        share_name: String,
+    },
     Forbidden,
 }
 
@@ -273,10 +277,15 @@ pub(super) fn resolve_share_and_auth(
     let mut guard = state.shares.write().unwrap_or_else(|e| e.into_inner());
     let Some(share) = guard
         .iter_mut()
-        .find(|s| s.active && s.session_name == session && s.secret_token == token)
+        .find(|s| s.session_name == session && s.secret_token == token)
     else {
         return AuthOutcome::Forbidden;
     };
+    if !share.active {
+        return AuthOutcome::Paused {
+            share_name: share.session_name.clone(),
+        };
+    }
 
     let Ok(root_canon) = fs::canonicalize(&share.root_dir) else {
         return AuthOutcome::Forbidden;
@@ -336,10 +345,15 @@ pub(super) fn resolve_share_and_auth_readonly(
     let guard = state.shares.read().unwrap_or_else(|e| e.into_inner());
     let Some(share) = guard
         .iter()
-        .find(|s| s.active && s.session_name == session && s.secret_token == token)
+        .find(|s| s.session_name == session && s.secret_token == token)
     else {
         return AuthOutcome::Forbidden;
     };
+    if !share.active {
+        return AuthOutcome::Paused {
+            share_name: share.session_name.clone(),
+        };
+    }
 
     let Ok(root_canon) = fs::canonicalize(&share.root_dir) else {
         return AuthOutcome::Forbidden;
@@ -435,11 +449,32 @@ pub(super) fn compute_share_signature(
     format!("{:016x}", h.finish())
 }
 
-async fn root_blocked() -> impl IntoResponse {
-    (
-        StatusCode::FORBIDDEN,
-        "Se requiere el link completo con el nombre de sesión y token secreto.",
-    )
+async fn root_blocked(headers: HeaderMap) -> Response {
+    let accept = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if accept.contains("text/html") || accept.is_empty() || accept.contains("*/*") {
+        render_status_page(StatusPageKind::RootBlocked)
+    } else {
+        (
+            StatusCode::FORBIDDEN,
+            "Se requiere el link completo con el nombre de sesión y token secreto.",
+        )
+            .into_response()
+    }
+}
+
+async fn not_found_fallback(headers: HeaderMap) -> Response {
+    let accept = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if accept.contains("text/html") {
+        render_status_page(StatusPageKind::NotFound { back_url: None })
+    } else {
+        (StatusCode::NOT_FOUND, "Ruta no encontrada.").into_response()
+    }
 }
 
 async fn get_login(
@@ -449,12 +484,18 @@ async fn get_login(
     let guard = state.shares.read().unwrap_or_else(|e| e.into_inner());
     let Some(share) = guard
         .iter()
-        .find(|s| s.active && s.session_name == session && s.secret_token == token)
+        .find(|s| s.session_name == session && s.secret_token == token)
         .cloned()
     else {
-        return (StatusCode::FORBIDDEN, "Sesión o token inválido.").into_response();
+        return render_status_page(StatusPageKind::InvalidLink);
     };
     drop(guard);
+    if !share.active {
+        return render_status_page(StatusPageKind::Paused {
+            share_name: share.session_name,
+            state_url: format!("/{session}/{token}/_state"),
+        });
+    }
     let next = format!("{}/", share.base_prefix());
     render_login_page(&share, &next, false).into_response()
 }
@@ -481,12 +522,18 @@ async fn post_auth(
     let guard = state.shares.read().unwrap_or_else(|e| e.into_inner());
     let Some(share) = guard
         .iter()
-        .find(|s| s.active && s.session_name == session && s.secret_token == token)
+        .find(|s| s.session_name == session && s.secret_token == token)
         .cloned()
     else {
-        return (StatusCode::FORBIDDEN, "Sesión o token inválido.").into_response();
+        return render_status_page(StatusPageKind::InvalidLink);
     };
     drop(guard);
+    if !share.active {
+        return render_status_page(StatusPageKind::Paused {
+            share_name: share.session_name,
+            state_url: format!("/{session}/{token}/_state"),
+        });
+    }
 
     let mode = if form.mode.trim().is_empty() {
         "global"
