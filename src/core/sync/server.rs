@@ -45,6 +45,7 @@ pub fn sync_router(
                 .delete(sync_delete_file),
         )
         .route("/{session}/{token}/_sync/mkdir", post(sync_mkdir))
+        .route("/{session}/{token}/_sync/rename", post(sync_rename))
         .with_state(st)
 }
 
@@ -79,6 +80,12 @@ struct HandshakeResp {
 #[derive(Deserialize)]
 struct FileQuery {
     path: String,
+}
+
+#[derive(Deserialize)]
+struct RenameQuery {
+    from: String,
+    to: String,
 }
 
 fn ct_eq(a: &str, b: &str) -> bool {
@@ -535,4 +542,66 @@ async fn sync_mkdir(
             .into_response();
     }
     Json(json!({ "ok": true })).into_response()
+}
+
+async fn sync_rename(
+    State(st): State<SyncAppState>,
+    AxumPath((session, token)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+    Query(q): Query<RenameQuery>,
+) -> Response {
+    let (share, root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+
+    if share.sync_read_only {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "Sincronización en modo Solo lectura." })),
+        )
+            .into_response();
+    }
+
+    let Some(src) = safe_resolve_write(&root_canon, &q.from) else {
+        return (StatusCode::FORBIDDEN, "Ruta origen inválida o protegida.").into_response();
+    };
+    let Some(dst) = safe_resolve_write(&root_canon, &q.to) else {
+        return (StatusCode::FORBIDDEN, "Ruta destino inválida o protegida.").into_response();
+    };
+    if src == root_canon || dst == root_canon {
+        return (StatusCode::FORBIDDEN, "No se puede renombrar la raíz.").into_response();
+    }
+    let rules = st.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
+    if share.is_sync_path_hidden(&root_canon, &src, &rules)
+        || share.is_sync_path_hidden(&root_canon, &dst, &rules)
+    {
+        return (StatusCode::FORBIDDEN, "Ruta oculta para sincronización.").into_response();
+    }
+    if !src.exists() {
+        return (StatusCode::NOT_FOUND, "Ruta origen no encontrada.").into_response();
+    }
+    if let Some(parent) = dst.parent() {
+        if let Err(e) = tokio::fs::create_dir_all(parent).await {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("No se pudo crear carpeta destino: {e}"),
+            )
+                .into_response();
+        }
+    }
+    match tokio::fs::rename(&src, &dst).await {
+        Ok(()) => {
+            let _ = st.log_tx.send(ServerLogEvent::Request(format!(
+                "[{session}] SYNC ⇄ {} → {}",
+                q.from, q.to
+            )));
+            Json(json!({ "ok": true })).into_response()
+        }
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Error renombrando: {e}"),
+        )
+            .into_response(),
+    }
 }

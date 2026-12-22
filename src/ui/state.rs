@@ -281,6 +281,8 @@ pub struct AppState {
     pub sync_server_runtime: Arc<SyncServerRuntime>,
     pub sync_mounts: SyncMountRegistry,
     pub sync_client_mgr: SyncClientManager,
+    pub winfsp_installed: bool,
+    pub winfsp_last_check: Instant,
     pub selected_sync_id: Option<String>,
     pub sync_right_view: SyncRightView,
     pub sync_add_url_buf: String,
@@ -499,6 +501,8 @@ impl AppState {
             sync_server_runtime,
             sync_mounts,
             sync_client_mgr,
+            winfsp_installed: crate::core::sync::drive::is_winfsp_installed(),
+            winfsp_last_check: Instant::now(),
             selected_sync_id: initial_sync_id,
             sync_right_view: SyncRightView::Overview,
             sync_add_url_buf: String::new(),
@@ -1563,6 +1567,14 @@ impl AppState {
             .read()
             .map(|g| g.iter().filter(|m| m.active).count())
             .unwrap_or(0)
+    }
+
+    pub fn is_winfsp_available(&mut self) -> bool {
+        if !self.winfsp_installed && self.winfsp_last_check.elapsed() >= Duration::from_secs(5) {
+            self.winfsp_installed = crate::core::sync::drive::is_winfsp_installed();
+            self.winfsp_last_check = Instant::now();
+        }
+        self.winfsp_installed
     }
 
     pub fn save_sync_mounts_now(&self) {

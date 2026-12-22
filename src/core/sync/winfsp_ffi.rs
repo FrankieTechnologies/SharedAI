@@ -131,13 +131,13 @@ pub struct FspFileSystem {
 #[repr(C)]
 pub struct FspFileSystemInterface {
     pub get_volume_info: Option<
-        unsafe extern "C" fn(*mut FspFileSystem, *mut FspFsctlVolumeInfo) -> NtStatus,
+        unsafe extern "system" fn(*mut FspFileSystem, *mut FspFsctlVolumeInfo) -> NtStatus,
     >,
     pub set_volume_label: Option<
-        unsafe extern "C" fn(*mut FspFileSystem, *mut u16, *mut FspFsctlVolumeInfo) -> NtStatus,
+        unsafe extern "system" fn(*mut FspFileSystem, *mut u16, *mut FspFsctlVolumeInfo) -> NtStatus,
     >,
     pub get_security_by_name: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut u16,
             *mut u32,
@@ -146,7 +146,7 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub create: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut u16,
             u32,
@@ -159,7 +159,7 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub open: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut u16,
             u32,
@@ -169,7 +169,7 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub overwrite: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             u32,
@@ -178,10 +178,10 @@ pub struct FspFileSystemInterface {
             *mut FspFsctlFileInfo,
         ) -> NtStatus,
     >,
-    pub cleanup: Option<unsafe extern "C" fn(*mut FspFileSystem, *mut c_void, *mut u16, u32)>,
-    pub close: Option<unsafe extern "C" fn(*mut FspFileSystem, *mut c_void)>,
+    pub cleanup: Option<unsafe extern "system" fn(*mut FspFileSystem, *mut c_void, *mut u16, u32)>,
+    pub close: Option<unsafe extern "system" fn(*mut FspFileSystem, *mut c_void)>,
     pub read: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             *mut c_void,
@@ -191,7 +191,7 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub write: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             *mut c_void,
@@ -204,21 +204,21 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub flush: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             *mut FspFsctlFileInfo,
         ) -> NtStatus,
     >,
     pub get_file_info: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             *mut FspFsctlFileInfo,
         ) -> NtStatus,
     >,
     pub set_basic_info: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             u32,
@@ -230,7 +230,7 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub set_file_size: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             u64,
@@ -239,10 +239,10 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub can_delete: Option<
-        unsafe extern "C" fn(*mut FspFileSystem, *mut c_void, *mut u16) -> NtStatus,
+        unsafe extern "system" fn(*mut FspFileSystem, *mut c_void, *mut u16) -> NtStatus,
     >,
     pub rename: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             *mut u16,
@@ -251,7 +251,7 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub get_security: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             *mut c_void,
@@ -259,10 +259,10 @@ pub struct FspFileSystemInterface {
         ) -> NtStatus,
     >,
     pub set_security: Option<
-        unsafe extern "C" fn(*mut FspFileSystem, *mut c_void, u32, *mut c_void) -> NtStatus,
+        unsafe extern "system" fn(*mut FspFileSystem, *mut c_void, u32, *mut c_void) -> NtStatus,
     >,
     pub read_directory: Option<
-        unsafe extern "C" fn(
+        unsafe extern "system" fn(
             *mut FspFileSystem,
             *mut c_void,
             *mut u16,
@@ -280,14 +280,14 @@ pub struct FspFileSystemInterface {
     pub get_dir_info_by_name: *const c_void,
     pub control: *const c_void,
     pub set_delete: Option<
-        unsafe extern "C" fn(*mut FspFileSystem, *mut c_void, *mut u16, u8) -> NtStatus,
+        unsafe extern "system" fn(*mut FspFileSystem, *mut c_void, *mut u16, u8) -> NtStatus,
     >,
     pub create_ex: *const c_void,
     pub overwrite_ex: *const c_void,
     pub get_ea: *const c_void,
     pub set_ea: *const c_void,
     pub obsolete0: *const c_void,
-    pub dispatcher_stopped: Option<unsafe extern "C" fn(*mut FspFileSystem, u8)>,
+    pub dispatcher_stopped: Option<unsafe extern "system" fn(*mut FspFileSystem, u8)>,
     pub reserved: [*const c_void; 31],
 }
 
@@ -305,19 +305,19 @@ impl Default for FspFileSystemInterface {
 }
 
 pub struct WinFspApi {
-    pub preflight: unsafe extern "C" fn(*const u16, *const u16) -> NtStatus,
-    pub create: unsafe extern "C" fn(
+    pub preflight: unsafe extern "system" fn(*const u16, *const u16) -> NtStatus,
+    pub create: unsafe extern "system" fn(
         *const u16,
         *const FspFsctlVolumeParams,
         *const FspFileSystemInterface,
         *mut *mut FspFileSystem,
     ) -> NtStatus,
-    pub delete: unsafe extern "C" fn(*mut FspFileSystem),
-    pub set_mount_point: unsafe extern "C" fn(*mut FspFileSystem, *const u16) -> NtStatus,
-    pub start_dispatcher: unsafe extern "C" fn(*mut FspFileSystem, u32) -> NtStatus,
-    pub stop_dispatcher: unsafe extern "C" fn(*mut FspFileSystem),
+    pub delete: unsafe extern "system" fn(*mut FspFileSystem),
+    pub set_mount_point: unsafe extern "system" fn(*mut FspFileSystem, *const u16) -> NtStatus,
+    pub start_dispatcher: unsafe extern "system" fn(*mut FspFileSystem, u32) -> NtStatus,
+    pub stop_dispatcher: unsafe extern "system" fn(*mut FspFileSystem),
     pub add_dir_info:
-        unsafe extern "C" fn(*const FspFsctlDirInfoHeader, *mut c_void, u32, *mut u32) -> u8,
+        unsafe extern "system" fn(*const FspFsctlDirInfoHeader, *mut c_void, u32, *mut u32) -> u8,
 }
 
 unsafe impl Sync for WinFspApi {}
@@ -427,7 +427,7 @@ impl WinFspApi {
 
         if hmod.is_null() {
             return Err(
-                "Driver WinFsp no instalado. Instala WinFsp (incluido en el instalador de ShareDxAI) para montar discos virtuales bajo demanda."
+                "Driver WinFsp no instalado. Instala WinFsp (incluido en el instalador de SharedxAI) para montar discos virtuales bajo demanda."
                     .to_string(),
             );
         }
@@ -446,11 +446,11 @@ impl WinFspApi {
             let api = Box::leak(Box::new(WinFspApi {
                 preflight: load_sym!(
                     "FspFileSystemPreflight",
-                    unsafe extern "C" fn(*const u16, *const u16) -> NtStatus
+                    unsafe extern "system" fn(*const u16, *const u16) -> NtStatus
                 ),
                 create: load_sym!(
                     "FspFileSystemCreate",
-                    unsafe extern "C" fn(
+                    unsafe extern "system" fn(
                         *const u16,
                         *const FspFsctlVolumeParams,
                         *const FspFileSystemInterface,
@@ -459,23 +459,23 @@ impl WinFspApi {
                 ),
                 delete: load_sym!(
                     "FspFileSystemDelete",
-                    unsafe extern "C" fn(*mut FspFileSystem)
+                    unsafe extern "system" fn(*mut FspFileSystem)
                 ),
                 set_mount_point: load_sym!(
                     "FspFileSystemSetMountPoint",
-                    unsafe extern "C" fn(*mut FspFileSystem, *const u16) -> NtStatus
+                    unsafe extern "system" fn(*mut FspFileSystem, *const u16) -> NtStatus
                 ),
                 start_dispatcher: load_sym!(
                     "FspFileSystemStartDispatcher",
-                    unsafe extern "C" fn(*mut FspFileSystem, u32) -> NtStatus
+                    unsafe extern "system" fn(*mut FspFileSystem, u32) -> NtStatus
                 ),
                 stop_dispatcher: load_sym!(
                     "FspFileSystemStopDispatcher",
-                    unsafe extern "C" fn(*mut FspFileSystem)
+                    unsafe extern "system" fn(*mut FspFileSystem)
                 ),
                 add_dir_info: load_sym!(
                     "FspFileSystemAddDirInfo",
-                    unsafe extern "C" fn(
+                    unsafe extern "system" fn(
                         *const FspFsctlDirInfoHeader,
                         *mut c_void,
                         u32,

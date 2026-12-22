@@ -1,4 +1,4 @@
-use crate::core::sync::drive::{available_drive_letters, is_winfsp_installed, open_sync_drive};
+use crate::core::sync::drive::{available_drive_letters, open_sync_drive};
 use crate::core::sync::{
     format_bytes, SyncMountEntry, SyncStatus, TransferDirection, TransferStatus,
 };
@@ -21,7 +21,7 @@ pub fn render_sync_tab(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
 ) {
-    if cfg!(windows) && !is_winfsp_installed() {
+    if cfg!(windows) && !state.is_winfsp_available() {
         egui::Frame::new()
             .fill(pal.amber_pause.gamma_multiply(0.14))
             .stroke(Stroke::new(1.0, pal.amber_pause.gamma_multiply(0.45)))
@@ -32,7 +32,7 @@ pub fn render_sync_tab(
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(
-                            "WinFsp no está instalado. Instálalo (o ejecuta el instalador de ShareDxAI) para montar discos virtuales bajo demanda.",
+                            "WinFsp no está instalado. Instálalo (o ejecuta el instalador de SharedxAI) para montar discos virtuales bajo demanda.",
                         )
                         .size(11.5)
                         .color(pal.on_surface),

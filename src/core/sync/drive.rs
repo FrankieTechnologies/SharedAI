@@ -150,8 +150,8 @@ pub fn is_winfsp_installed() -> bool {
 }
 
 /// Registra en HKCU las opciones del menú contextual del Explorador de Windows:
-/// - "Mantener en offline (ShareDxAI)"
-/// - "Liberar espacio (ShareDxAI)"
+/// - "Mantener en offline (SharedxAI)"
+/// - "Liberar espacio (SharedxAI)"
 ///
 /// No requiere permisos de administrador.
 #[cfg(windows)]
@@ -169,12 +169,12 @@ pub fn register_explorer_context_menu() {
     let entries = [
         (
             "SharedxAISyncPin",
-            "Mantener en offline (ShareDxAI)",
+            "Mantener en offline (SharedxAI)",
             format!("\"{exe_str}\" --sync-pin \"%1\""),
         ),
         (
             "SharedxAISyncUnpin",
-            "Liberar espacio (ShareDxAI)",
+            "Liberar espacio (SharedxAI)",
             format!("\"{exe_str}\" --sync-unpin \"%1\""),
         ),
     ];

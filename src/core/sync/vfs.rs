@@ -517,6 +517,150 @@ impl VfsState {
         Ok(())
     }
 
+    pub fn mkdir_remote(&self, rel: &str) -> Result<(), String> {
+        if self.read_only.load(Ordering::Relaxed) {
+            return Err("Solo lectura".to_string());
+        }
+        let norm = normalize_rel(rel);
+        if norm.is_empty() {
+            return Err("Ruta inválida".to_string());
+        }
+        self.rt.block_on(self.mkdir_remote_http(&norm))?;
+        Ok(())
+    }
+
+    pub fn rename_remote_and_local(&self, old_rel: &str, new_rel: &str) -> Result<(), String> {
+        if self.read_only.load(Ordering::Relaxed) {
+            return Err("Solo lectura".to_string());
+        }
+        let old_norm = normalize_rel(old_rel);
+        let new_norm = normalize_rel(new_rel);
+        if old_norm.is_empty() || new_norm.is_empty() {
+            return Err("Ruta inválida".to_string());
+        }
+
+        // 1) Renombrado atómico en el emisor (funciona para archivos sin hidratar y carpetas)
+        match self.rt.block_on(self.rename_remote_http(&old_norm, &new_norm)) {
+            Ok(()) => {
+                // Mover copia local en caché si existe
+                let old_local = self.local_path(&old_norm);
+                let new_local = self.local_path(&new_norm);
+                if old_local.exists() {
+                    if let Some(p) = new_local.parent() {
+                        let _ = fs::create_dir_all(p);
+                    }
+                    let _ = fs::rename(&old_local, &new_local);
+                }
+
+                // Migrar metadatos de caché (archivo o subárbol)
+                let old_prefix = format!("{old_norm}/");
+                if let Ok(mut meta) = self.cache_meta.write() {
+                    let keys: Vec<String> = meta
+                        .keys()
+                        .filter(|k| *k == &old_norm || k.starts_with(&old_prefix))
+                        .cloned()
+                        .collect();
+                    let mut changed = false;
+                    for k in keys {
+                        if let Some(rec) = meta.remove(&k) {
+                            let next_k = if k == old_norm {
+                                new_norm.clone()
+                            } else {
+                                format!("{new_norm}/{}", &k[old_prefix.len()..])
+                            };
+                            meta.insert(next_k, rec);
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        save_cache_meta(&self.mount_id, &meta);
+                    }
+                }
+
+                // Migrar rutas fijadas en offline
+                let mut pinned_changed = false;
+                if let Ok(mut pinned) = self.pinned.write() {
+                    let matches: Vec<String> = pinned
+                        .iter()
+                        .filter(|k| *k == &old_norm || k.starts_with(&old_prefix))
+                        .cloned()
+                        .collect();
+                    for k in matches {
+                        pinned.remove(&k);
+                        let next_k = if k == old_norm {
+                            new_norm.clone()
+                        } else {
+                            format!("{new_norm}/{}", &k[old_prefix.len()..])
+                        };
+                        pinned.insert(next_k);
+                        pinned_changed = true;
+                    }
+                }
+                if pinned_changed {
+                    self.sync_pinned_to_registry();
+                }
+
+                // Migrar árbol virtual en memoria
+                if let Ok(mut tree) = self.tree.write() {
+                    let keys: Vec<String> = tree
+                        .nodes
+                        .keys()
+                        .filter(|k| *k == &old_norm || k.starts_with(&old_prefix))
+                        .cloned()
+                        .collect();
+                    let mut moved = Vec::new();
+                    for k in keys {
+                        if let Some(mut node) = tree.nodes.remove(&k) {
+                            tree.lower_index.remove(&k.to_lowercase());
+                            let next_k = if k == old_norm {
+                                new_norm.clone()
+                            } else {
+                                format!("{new_norm}/{}", &k[old_prefix.len()..])
+                            };
+                            node.name = next_k.rsplit('/').next().unwrap_or(&next_k).to_string();
+                            node.rel_path = next_k.clone();
+                            moved.push((next_k, node));
+                        }
+                    }
+                    for (k, node) in moved {
+                        tree.lower_index.insert(k.to_lowercase(), k.clone());
+                        tree.nodes.insert(k, node);
+                    }
+                    tree.rebuild_children();
+                }
+
+                self.refresh_mount_stats(None);
+                Ok(())
+            }
+            Err(err) if err == "HTTP 404" => {
+                // Respaldo seguro para emisores antiguos sin /_sync/rename (solo archivos)
+                let is_dir = self
+                    .tree
+                    .read()
+                    .ok()
+                    .and_then(|t| t.resolve(&old_norm).map(|n| n.is_dir))
+                    .unwrap_or(false);
+                if is_dir {
+                    return Err("El emisor no soporta renombrar carpetas.".to_string());
+                }
+                let old_local = self.ensure_hydrated(&old_norm)?;
+                let new_local = self.local_path(&new_norm);
+                if let Some(p) = new_local.parent() {
+                    let _ = fs::create_dir_all(p);
+                }
+                fs::rename(&old_local, &new_local).map_err(|e| format!("rename local: {e}"))?;
+                if let Err(e) = self.upload_local_file(&new_norm) {
+                    // Revertir localmente si falla la subida para no perder datos
+                    let _ = fs::rename(&new_local, &old_local);
+                    return Err(e);
+                }
+                let _ = self.delete_remote_and_local(&old_norm);
+                Ok(())
+            }
+            Err(err) => Err(err),
+        }
+    }
+
     /// Pin a file or folder as "Mantener en offline" and return files to hydrate.
     pub fn pin_path(&self, rel: &str) -> Vec<String> {
         let norm = normalize_rel(rel);
@@ -799,6 +943,49 @@ impl VfsState {
         }
         Ok(())
     }
+
+    async fn mkdir_remote_http(&self, rel: &str) -> Result<(), String> {
+        let url = format!(
+            "{}/_sync/mkdir?path={}",
+            self.base_url,
+            urlencoding::encode(rel)
+        );
+        let resp = self
+            .http
+            .post(&url)
+            .header("x-sync-token", &self.sync_token)
+            .header("x-sync-password", &self.sync_password)
+            .header("x-sync-client", &self.client_id)
+            .send()
+            .await
+            .map_err(|e| format!("{e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(())
+    }
+
+    async fn rename_remote_http(&self, from: &str, to: &str) -> Result<(), String> {
+        let url = format!(
+            "{}/_sync/rename?from={}&to={}",
+            self.base_url,
+            urlencoding::encode(from),
+            urlencoding::encode(to)
+        );
+        let resp = self
+            .http
+            .post(&url)
+            .header("x-sync-token", &self.sync_token)
+            .header("x-sync-password", &self.sync_password)
+            .header("x-sync-client", &self.client_id)
+            .send()
+            .await
+            .map_err(|e| format!("{e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1019,7 +1206,7 @@ mod win_mount {
                 ..Default::default()
             };
 
-            let fs_name: Vec<u16> = "ShareDxAI".encode_utf16().collect();
+            let fs_name: Vec<u16> = "SharedxAI".encode_utf16().collect();
             for (i, ch) in fs_name.iter().take(15).enumerate() {
                 params.file_system_name[i] = *ch;
             }
@@ -1136,7 +1323,7 @@ mod win_mount {
         h
     }
 
-    unsafe extern "C" fn cb_get_volume_info(
+    unsafe extern "system" fn cb_get_volume_info(
         fs: *mut FspFileSystem,
         vol: *mut FspFsctlVolumeInfo,
     ) -> NtStatus {
@@ -1155,7 +1342,7 @@ mod win_mount {
             .display_name
             .read()
             .map(|s| s.clone())
-            .unwrap_or_else(|_| "ShareDxAI".to_string());
+            .unwrap_or_else(|_| "SharedxAI".to_string());
         let label_w: Vec<u16> = label.encode_utf16().take(32).collect();
         (*vol).volume_label_length = (label_w.len() * 2) as u16;
         for i in 0..32 {
@@ -1164,7 +1351,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_get_security_by_name(
+    unsafe extern "system" fn cb_get_security_by_name(
         fs: *mut FspFileSystem,
         file_name: *mut u16,
         p_file_attributes: *mut u32,
@@ -1197,7 +1384,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_get_security(
+    unsafe extern "system" fn cb_get_security(
         _fs: *mut FspFileSystem,
         _file_context: *mut c_void,
         _security_descriptor: *mut c_void,
@@ -1209,7 +1396,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_open(
+    unsafe extern "system" fn cb_open(
         fs: *mut FspFileSystem,
         file_name: *mut u16,
         create_options: u32,
@@ -1267,13 +1454,13 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_close(_fs: *mut FspFileSystem, file_context: *mut c_void) {
+    unsafe extern "system" fn cb_close(_fs: *mut FspFileSystem, file_context: *mut c_void) {
         if !file_context.is_null() {
             drop(Box::from_raw(file_context as *mut OpenHandle));
         }
     }
 
-    unsafe extern "C" fn cb_read(
+    unsafe extern "system" fn cb_read(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         buffer: *mut c_void,
@@ -1331,7 +1518,7 @@ mod win_mount {
         }
     }
 
-    unsafe extern "C" fn cb_get_file_info(
+    unsafe extern "system" fn cb_get_file_info(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         file_info: *mut FspFsctlFileInfo,
@@ -1364,7 +1551,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_read_directory(
+    unsafe extern "system" fn cb_read_directory(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         _pattern: *mut u16,
@@ -1425,6 +1612,7 @@ mod win_mount {
         *p_bytes_transferred = 0;
         let header_size = std::mem::size_of::<FspFsctlDirInfoHeader>();
 
+        let mut completed = true;
         for (name, fi) in entries.into_iter().skip(start_idx) {
             let name_w: Vec<u16> = name.encode_utf16().collect();
             let total_size = header_size + name_w.len() * 2;
@@ -1452,16 +1640,19 @@ mod win_mount {
                 p_bytes_transferred,
             );
             if added == 0 {
+                completed = false;
                 break;
             }
         }
 
-        // Signal end of directory if we finished all items
-        let _ = (api.add_dir_info)(std::ptr::null(), buffer, length, p_bytes_transferred);
+        // Signal end of directory only if we finished all items (otherwise WinFsp must paginate)
+        if completed {
+            let _ = (api.add_dir_info)(std::ptr::null(), buffer, length, p_bytes_transferred);
+        }
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_create(
+    unsafe extern "system" fn cb_create(
         fs: *mut FspFileSystem,
         file_name: *mut u16,
         create_options: u32,
@@ -1484,6 +1675,9 @@ mod win_mount {
         let is_dir = (create_options & FILE_DIRECTORY_FILE) != 0;
         let local = state.local_path(&rel);
         if is_dir {
+            if state.mkdir_remote(&rel).is_err() {
+                return STATUS_IO_DEVICE_ERROR;
+            }
             let _ = fs::create_dir_all(&local);
         } else {
             if let Some(p) = local.parent() {
@@ -1517,7 +1711,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_overwrite(
+    unsafe extern "system" fn cb_overwrite(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         _file_attributes: u32,
@@ -1543,7 +1737,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_write(
+    unsafe extern "system" fn cb_write(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         buffer: *mut c_void,
@@ -1598,7 +1792,7 @@ mod win_mount {
         }
     }
 
-    unsafe extern "C" fn cb_set_file_size(
+    unsafe extern "system" fn cb_set_file_size(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         new_size: u64,
@@ -1621,7 +1815,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_set_basic_info(
+    unsafe extern "system" fn cb_set_basic_info(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         _file_attributes: u32,
@@ -1638,7 +1832,7 @@ mod win_mount {
         cb_get_file_info(fs, file_context, file_info)
     }
 
-    unsafe extern "C" fn cb_flush(
+    unsafe extern "system" fn cb_flush(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         file_info: *mut FspFsctlFileInfo,
@@ -1657,7 +1851,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_cleanup(
+    unsafe extern "system" fn cb_cleanup(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         _file_name: *mut u16,
@@ -1677,7 +1871,7 @@ mod win_mount {
         }
     }
 
-    unsafe extern "C" fn cb_can_delete(
+    unsafe extern "system" fn cb_can_delete(
         fs: *mut FspFileSystem,
         _file_context: *mut c_void,
         _file_name: *mut u16,
@@ -1689,7 +1883,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_set_delete(
+    unsafe extern "system" fn cb_set_delete(
         fs: *mut FspFileSystem,
         file_context: *mut c_void,
         _file_name: *mut u16,
@@ -1708,7 +1902,7 @@ mod win_mount {
         STATUS_SUCCESS
     }
 
-    unsafe extern "C" fn cb_rename(
+    unsafe extern "system" fn cb_rename(
         fs: *mut FspFileSystem,
         _file_context: *mut c_void,
         file_name: *mut u16,
@@ -1724,19 +1918,10 @@ mod win_mount {
         if old_rel.is_empty() || new_rel.is_empty() {
             return STATUS_INVALID_PARAMETER;
         }
-        // Hydrate old file, move locally, upload to new path, delete old remote path
-        if let Ok(old_local) = state.ensure_hydrated(&old_rel) {
-            let new_local = state.local_path(&new_rel);
-            if let Some(p) = new_local.parent() {
-                let _ = fs::create_dir_all(p);
-            }
-            if fs::rename(&old_local, &new_local).is_ok() {
-                let _ = state.upload_local_file(&new_rel);
-                let _ = state.delete_remote_and_local(&old_rel);
-                return STATUS_SUCCESS;
-            }
+        match state.rename_remote_and_local(&old_rel, &new_rel) {
+            Ok(()) => STATUS_SUCCESS,
+            Err(_) => STATUS_IO_DEVICE_ERROR,
         }
-        STATUS_IO_DEVICE_ERROR
     }
 }
 

@@ -340,5 +340,9 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     StopRunningTargets;
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\*\shell\SharedxAISyncPin');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\*\shell\SharedxAISyncUnpin');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Directory\shell\SharedxAISyncPin');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Directory\shell\SharedxAISyncUnpin');
   end;
 end;
