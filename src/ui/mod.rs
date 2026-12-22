@@ -29,7 +29,7 @@ use eframe::egui;
 use egui::{Pos2, ViewportBuilder, ViewportCommand, ViewportId};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use studio_ui::apply_win32_dwm_to_title;
+use studio_ui::{apply_win32_dwm_to_title, studio_viewport_builder_with_placement};
 use studio_ui::platform::{
     configure_tray_popup_win32, current_tray_input_mask_win32, hide_tray_popup_win32,
     restore_main_window_win32, show_tray_popup_at_win32,
@@ -194,15 +194,20 @@ pub fn run_app(
         .and_then(|set| set.tray_icon_rgba())
         .unwrap_or_else(|| (build_placeholder_icon_rgba(), 32, 32));
 
+    let cfg = crate::config::AppConfig::load();
+    let viewport = studio_viewport_builder_with_placement(
+        APP_TITLE,
+        [920.0, 620.0],
+        [920.0, 620.0],
+        &cfg.window,
+    )
+    .with_resizable(false)
+    .with_visible(initial_visible)
+    .with_icon(window_icon);
+
     let mut native_options = eframe::NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title(APP_TITLE)
-            .with_inner_size([920.0, 620.0])
-            .with_decorations(false)
-            .with_resizable(false)
-            .with_transparent(false)
-            .with_visible(initial_visible)
-            .with_icon(window_icon),
+        viewport,
+        centered: !cfg.window.has_position(),
         ..Default::default()
     };
     native_options.glow_options.vsync = false;
@@ -432,12 +437,20 @@ impl eframe::App for SharedxAiApp {
         }
     }
 
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        let g = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        g.config.save();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         ui.set_style(ctx.global_style());
         let is_screenshot_mode = self.screenshot_runner.is_some();
         {
             let mut g = self.core.lock().unwrap_or_else(|e| e.into_inner());
+            if g.main_visible {
+                g.config.window.capture_from_ctx(&ctx);
+            }
             let pal = g.palette();
             sync_ui_visuals(ui, &pal);
             render_main_viewport(&mut g, &ctx, ui, is_screenshot_mode);
