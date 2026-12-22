@@ -9,8 +9,8 @@ use crate::core::mcp::{
 use crate::core::scanner::ScanRules;
 use crate::core::server::{generate_random_token, start_server, RunningServer, ServerLogEvent};
 use crate::core::shares::{
-    build_interactive_tree, load_shares_on_startup, save_shares, AccessProfile, ShareRegistry,
-    SharedFolder, TreeRow,
+    build_interactive_tree_for_share, load_shares_on_startup, save_shares, AccessProfile,
+    ShareRegistry, SharedFolder, TreeRow,
 };
 use crate::core::sync::drive::pick_free_drive_letter;
 use crate::core::sync::{
@@ -161,6 +161,7 @@ pub struct AppState {
     pub port_buf: String,
     pub session_buf: String,
     pub token_buf: String,
+    pub draft_extra_dirs: Vec<PathBuf>,
     pub cf_named_buf: String,
     pub cf_named_domain_buf: String,
 
@@ -399,6 +400,7 @@ impl AppState {
             port_buf,
             session_buf,
             token_buf,
+            draft_extra_dirs: Vec::new(),
             cf_named_buf,
             cf_named_domain_buf,
             shares,
@@ -678,8 +680,31 @@ impl AppState {
         custom_token: &str,
         allow_downloads: bool,
     ) -> Result<String, String> {
+        self.add_share_with_extras(
+            folder,
+            Vec::new(),
+            custom_session,
+            custom_token,
+            allow_downloads,
+        )
+    }
+
+    pub fn add_share_with_extras(
+        &mut self,
+        folder: PathBuf,
+        extra_dirs: Vec<PathBuf>,
+        custom_session: &str,
+        custom_token: &str,
+        allow_downloads: bool,
+    ) -> Result<String, String> {
         if !folder.exists() || !folder.is_dir() {
             return Err("La carpeta seleccionada no existe.".to_string());
+        }
+        let mut clean_extra: Vec<PathBuf> = Vec::new();
+        for dir in extra_dirs {
+            if dir.exists() && dir.is_dir() && dir != folder && !clean_extra.contains(&dir) {
+                clean_extra.push(dir);
+            }
         }
         let base_session = sanitize_session_name(custom_session, &folder);
         let token = if custom_token.trim().is_empty() {
@@ -690,6 +715,7 @@ impl AppState {
 
         let id = generate_random_token();
         let mut final_session = base_session.clone();
+        let extra_count = clean_extra.len();
         {
             let mut guard = self.shares.write().unwrap_or_else(|e| e.into_inner());
             let mut suffix = 2usize;
@@ -700,6 +726,7 @@ impl AppState {
             guard.push(SharedFolder {
                 id: id.clone(),
                 root_dir: folder.clone(),
+                extra_dirs: clean_extra,
                 session_name: final_session.clone(),
                 secret_token: token,
                 active: true,
@@ -731,11 +758,38 @@ impl AppState {
         self.selected_share_id = Some(id.clone());
         self.selected_profile_id = None;
         self.refresh_selected_tree();
-        self.push_log(
-            LogSource::Server,
-            format!("Carpeta agregada: '{}' ({})", final_session, folder.display()),
-        );
+        if extra_count > 0 {
+            self.push_log(
+                LogSource::Server,
+                format!(
+                    "Compartido agregado: '{}' ({} + {} carpeta(s))",
+                    final_session,
+                    folder.display(),
+                    extra_count
+                ),
+            );
+        } else {
+            self.push_log(
+                LogSource::Server,
+                format!("Carpeta agregada: '{}' ({})", final_session, folder.display()),
+            );
+        }
         Ok(id)
+    }
+
+    pub fn add_share_from_draft(&mut self) -> Result<String, String> {
+        let folder = PathBuf::from(self.config.last_folder.trim());
+        let extra = self.draft_extra_dirs.clone();
+        let session_in = self.session_buf.clone();
+        let token_in = self.token_buf.clone();
+        let allow_dl = self.config.allow_downloads;
+        let res = self.add_share_with_extras(folder, extra, &session_in, &token_in, allow_dl);
+        if res.is_ok() {
+            self.draft_extra_dirs.clear();
+            self.session_buf.clear();
+            self.token_buf.clear();
+        }
+        res
     }
 
     pub fn remove_share(&mut self, share_id: &str) {
@@ -794,14 +848,14 @@ impl AppState {
             self.tree_rows_cache.clear();
             return;
         };
-        let root_opt = {
+        let share_opt = {
             let guard = self.shares.read().unwrap_or_else(|e| e.into_inner());
-            guard.iter().find(|s| s.id == *sid).map(|s| s.root_dir.clone())
+            guard.iter().find(|s| s.id == *sid).cloned()
         };
-        if let Some(root) = root_opt {
+        if let Some(share) = share_opt {
             let rules = self.scan_rules();
             let expanded = self.expanded_dirs.entry(sid.clone()).or_default();
-            self.tree_rows_cache = build_interactive_tree(&root, &rules, expanded);
+            self.tree_rows_cache = build_interactive_tree_for_share(&share, &rules, expanded);
             self.tree_last_refresh = Instant::now();
         } else {
             self.tree_rows_cache.clear();
@@ -922,8 +976,49 @@ impl AppState {
     pub fn start_server_and_tunnel(&mut self, start_tunnel: bool) {
         self.status_error = None;
 
-        // Si no hay ningún shared ni MCP activo pero hay una carpeta seleccionada en Túneles, la añade/activa
-        if self.active_shares_count() == 0 && self.active_mcp_count() == 0 {
+        // Desde la pestaña Túneles, siempre asegura que el borrador configurado en el panel izquierdo
+        // se cree o active (incluso si ya había otros compartidos activos).
+        if self.active_tab == AppTab::Tunnel {
+            let folder = PathBuf::from(self.config.last_folder.trim());
+            if folder.exists() && folder.is_dir() {
+                let mut clean_extra: Vec<PathBuf> = Vec::new();
+                for dir in &self.draft_extra_dirs {
+                    if dir.exists() && dir.is_dir() && *dir != folder && !clean_extra.contains(dir)
+                    {
+                        clean_extra.push(dir.clone());
+                    }
+                }
+                let has_custom_meta =
+                    !self.session_buf.trim().is_empty() || !self.token_buf.trim().is_empty();
+                let existing_id = if has_custom_meta {
+                    None
+                } else {
+                    self.shares.read().ok().and_then(|g| {
+                        g.iter()
+                            .find(|s| s.root_dir == folder && s.extra_dirs == clean_extra)
+                            .map(|s| s.id.clone())
+                    })
+                };
+                if let Some(sid) = existing_id {
+                    if let Ok(mut guard) = self.shares.write() {
+                        if let Some(sh) = guard.iter_mut().find(|s| s.id == sid) {
+                            sh.active = true;
+                        }
+                    }
+                    self.selected_share_id = Some(sid);
+                    self.draft_extra_dirs.clear();
+                    self.save_shares_now();
+                    self.refresh_selected_tree();
+                } else if let Err(e) = self.add_share_from_draft() {
+                    self.status_error = Some(e);
+                    return;
+                }
+            } else if self.active_shares_count() == 0 && self.active_mcp_count() == 0 {
+                self.status_error =
+                    Some("Selecciona/activa una carpeta o un perfil MCP primero.".to_string());
+                return;
+            }
+        } else if self.active_shares_count() == 0 && self.active_mcp_count() == 0 {
             if self.active_tab == AppTab::McpProfiles || self.active_tab == AppTab::McpCreate {
                 if let Some(ref mid) = self.selected_mcp_id.clone() {
                     if let Ok(mut guard) = self.mcp_profiles.write() {
@@ -935,12 +1030,12 @@ impl AppState {
                 }
             } else {
                 let folder = PathBuf::from(self.config.last_folder.trim());
-                let prefer_last_folder = self.active_tab == AppTab::Tunnel
-                    || (self.total_shares_count() == 0 && self.total_mcp_count() == 0);
+                let prefer_last_folder =
+                    self.total_shares_count() == 0 && self.total_mcp_count() == 0;
                 if prefer_last_folder && folder.exists() && folder.is_dir() {
                     let existing_id = self.shares.read().ok().and_then(|g| {
                         g.iter()
-                            .find(|s| s.root_dir == folder)
+                            .find(|s| s.root_dir == folder && s.extra_dirs.is_empty())
                             .map(|s| s.id.clone())
                     });
                     if let Some(sid) = existing_id {
@@ -952,14 +1047,9 @@ impl AppState {
                         self.selected_share_id = Some(sid);
                         self.save_shares_now();
                         self.refresh_selected_tree();
-                    } else {
-                        let session_in = self.session_buf.clone();
-                        let token_in = self.token_buf.clone();
-                        let allow_dl = self.config.allow_downloads;
-                        if let Err(e) = self.add_share(folder, &session_in, &token_in, allow_dl) {
-                            self.status_error = Some(e);
-                            return;
-                        }
+                    } else if let Err(e) = self.add_share_from_draft() {
+                        self.status_error = Some(e);
+                        return;
                     }
                 } else if let Some(ref sid) = self.selected_share_id.clone() {
                     if let Ok(mut guard) = self.shares.write() {

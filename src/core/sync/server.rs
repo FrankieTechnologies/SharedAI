@@ -1,4 +1,4 @@
-use crate::core::scanner::{safe_resolve, to_posix_rel, ScanRules};
+use crate::core::scanner::{to_posix_rel, ScanRules};
 use crate::core::server::ServerLogEvent;
 use crate::core::shares::{ShareRegistry, SharedFolder};
 use crate::core::sync::SyncServerRuntime;
@@ -214,6 +214,7 @@ fn build_sync_manifest(
     fn walk(
         root: &Path,
         dir: &Path,
+        mount_prefix: Option<&str>,
         share: &SharedFolder,
         rules: &ScanRules,
         out: &mut Vec<ManifestEntry>,
@@ -233,11 +234,15 @@ fn build_sync_manifest(
             if out.len() >= 10_000 {
                 break;
             }
-            if share.is_sync_path_hidden(root, &entry, rules) {
+            let sub_rel = to_posix_rel(root, &entry);
+            if sub_rel.is_empty() {
                 continue;
             }
-            let rel = to_posix_rel(root, &entry);
-            if rel.is_empty() {
+            let rel = match mount_prefix {
+                Some(mp) => format!("{mp}/{sub_rel}"),
+                None => sub_rel,
+            };
+            if share.is_sync_virtual_path_hidden(&rel, root, &entry, rules) {
                 continue;
             }
             let Ok(md) = fs::metadata(&entry) else {
@@ -256,7 +261,7 @@ fn build_sync_manifest(
                     size: 0,
                     mtime_ms,
                 });
-                walk(root, &entry, share, rules, out);
+                walk(root, &entry, mount_prefix, share, rules, out);
             } else if md.is_file() {
                 out.push(ManifestEntry {
                     path: rel,
@@ -267,7 +272,34 @@ fn build_sync_manifest(
             }
         }
     }
-    walk(root_canon, root_canon, share, rules, &mut out);
+    if share.is_multi_root() {
+        for (mount_name, mount_dir) in share.mounted_roots() {
+            if out.len() >= 10_000 {
+                break;
+            }
+            let Ok(rc) = fs::canonicalize(&mount_dir) else {
+                continue;
+            };
+            if share.is_sync_virtual_path_hidden(&mount_name, &rc, &rc, rules) {
+                continue;
+            }
+            let mtime_ms = fs::metadata(&rc)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            out.push(ManifestEntry {
+                path: mount_name.clone(),
+                is_dir: true,
+                size: 0,
+                mtime_ms,
+            });
+            walk(&rc, &rc, Some(&mount_name), share, rules, &mut out);
+        }
+    } else {
+        walk(root_canon, root_canon, None, share, rules, &mut out);
+    }
     out
 }
 
@@ -359,16 +391,18 @@ async fn sync_get_file(
     headers: HeaderMap,
     Query(q): Query<FileQuery>,
 ) -> Response {
-    let (share, root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
+    let (share, _root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
 
-    let Some(target) = safe_resolve(&root_canon, &q.path) else {
+    let Some((rel_posix, root_canon, target)) = share.resolve_virtual_path(&q.path) else {
         return (StatusCode::FORBIDDEN, "Ruta inválida.").into_response();
     };
     let rules = st.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
-    if !target.is_file() || share.is_sync_path_hidden(&root_canon, &target, &rules) {
+    if !target.is_file()
+        || share.is_sync_virtual_path_hidden(&rel_posix, &root_canon, &target, &rules)
+    {
         return (StatusCode::NOT_FOUND, "Archivo no encontrado.").into_response();
     }
 
@@ -389,24 +423,6 @@ async fn sync_get_file(
     resp
 }
 
-fn safe_resolve_write(root_canon: &Path, rel_path: &str) -> Option<PathBuf> {
-    let trimmed = rel_path.trim().trim_start_matches('/');
-    if trimmed.is_empty() {
-        return None;
-    }
-    let mut out = root_canon.to_path_buf();
-    for seg in trimmed.split(['/', '\\']) {
-        if seg.is_empty() || seg == "." || seg == ".." {
-            return None;
-        }
-        out.push(seg);
-    }
-    if has_git_component(&out) || !out.starts_with(root_canon) {
-        return None;
-    }
-    Some(out)
-}
-
 async fn sync_put_file(
     State(st): State<SyncAppState>,
     AxumPath((session, token)): AxumPath<(String, String)>,
@@ -414,7 +430,7 @@ async fn sync_put_file(
     Query(q): Query<FileQuery>,
     body: Bytes,
 ) -> Response {
-    let (share, root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
+    let (share, _root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
@@ -427,11 +443,14 @@ async fn sync_put_file(
             .into_response();
     }
 
-    let Some(target) = safe_resolve_write(&root_canon, &q.path) else {
+    let Some((rel_posix, root_canon, target)) = share.resolve_virtual_write_path(&q.path) else {
         return (StatusCode::FORBIDDEN, "Ruta inválida o protegida.").into_response();
     };
+    if has_git_component(&target) {
+        return (StatusCode::FORBIDDEN, "Ruta inválida o protegida.").into_response();
+    }
     let rules = st.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
-    if share.is_sync_path_hidden(&root_canon, &target, &rules) {
+    if share.is_sync_virtual_path_hidden(&rel_posix, &root_canon, &target, &rules) {
         return (StatusCode::FORBIDDEN, "Ruta oculta para sincronización.").into_response();
     }
 
@@ -468,7 +487,7 @@ async fn sync_delete_file(
     headers: HeaderMap,
     Query(q): Query<FileQuery>,
 ) -> Response {
-    let (share, root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
+    let (share, _root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
@@ -481,10 +500,10 @@ async fn sync_delete_file(
             .into_response();
     }
 
-    let Some(target) = safe_resolve_write(&root_canon, &q.path) else {
+    let Some((_rel_posix, root_canon, target)) = share.resolve_virtual_write_path(&q.path) else {
         return (StatusCode::FORBIDDEN, "Ruta inválida o protegida.").into_response();
     };
-    if target == root_canon {
+    if has_git_component(&target) || target == root_canon {
         return (StatusCode::FORBIDDEN, "No se puede borrar la raíz.").into_response();
     }
 
@@ -518,7 +537,7 @@ async fn sync_mkdir(
     headers: HeaderMap,
     Query(q): Query<FileQuery>,
 ) -> Response {
-    let (share, root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
+    let (share, _root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
@@ -531,9 +550,12 @@ async fn sync_mkdir(
             .into_response();
     }
 
-    let Some(target) = safe_resolve_write(&root_canon, &q.path) else {
+    let Some((_rel_posix, _root_canon, target)) = share.resolve_virtual_write_path(&q.path) else {
         return (StatusCode::FORBIDDEN, "Ruta inválida.").into_response();
     };
+    if has_git_component(&target) {
+        return (StatusCode::FORBIDDEN, "Ruta inválida.").into_response();
+    }
     if let Err(e) = tokio::fs::create_dir_all(&target).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -550,7 +572,7 @@ async fn sync_rename(
     headers: HeaderMap,
     Query(q): Query<RenameQuery>,
 ) -> Response {
-    let (share, root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
+    let (share, _root_canon) = match verify_header_auth(&st, &session, &token, &headers) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
@@ -563,18 +585,18 @@ async fn sync_rename(
             .into_response();
     }
 
-    let Some(src) = safe_resolve_write(&root_canon, &q.from) else {
+    let Some((src_rel, src_root, src)) = share.resolve_virtual_write_path(&q.from) else {
         return (StatusCode::FORBIDDEN, "Ruta origen inválida o protegida.").into_response();
     };
-    let Some(dst) = safe_resolve_write(&root_canon, &q.to) else {
+    let Some((dst_rel, dst_root, dst)) = share.resolve_virtual_write_path(&q.to) else {
         return (StatusCode::FORBIDDEN, "Ruta destino inválida o protegida.").into_response();
     };
-    if src == root_canon || dst == root_canon {
+    if has_git_component(&src) || has_git_component(&dst) || src == src_root || dst == dst_root {
         return (StatusCode::FORBIDDEN, "No se puede renombrar la raíz.").into_response();
     }
     let rules = st.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
-    if share.is_sync_path_hidden(&root_canon, &src, &rules)
-        || share.is_sync_path_hidden(&root_canon, &dst, &rules)
+    if share.is_sync_virtual_path_hidden(&src_rel, &src_root, &src, &rules)
+        || share.is_sync_virtual_path_hidden(&dst_rel, &dst_root, &dst, &rules)
     {
         return (StatusCode::FORBIDDEN, "Ruta oculta para sincronización.").into_response();
     }

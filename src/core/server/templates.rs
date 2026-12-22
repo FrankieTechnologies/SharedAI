@@ -1,6 +1,6 @@
 use super::{compute_share_signature, resolve_share_and_auth, AppState, AuthOutcome, ServerLogEvent};
 use crate::core::scanner::{
-    safe_resolve, to_posix_rel, AUDIO_EXTS, DESIGN_EXTS, IMAGE_EXTS, PDF_EXTS, VIDEO_EXTS,
+    to_posix_rel, AUDIO_EXTS, DESIGN_EXTS, IMAGE_EXTS, PDF_EXTS, VIDEO_EXTS,
 };
 use crate::core::shares::SharedFolder;
 use axum::http::{HeaderMap, StatusCode};
@@ -478,28 +478,42 @@ pub(super) fn render_browse(
         "[{session}] GET /browse/{rel_path}"
     )));
 
-    let target = if rel_path.is_empty() {
-        root_canon.clone()
+    let rules = state.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let is_multi_root = share.is_multi_root();
+    let is_virtual_root = rel_path.is_empty() && is_multi_root;
+
+    let (rel_posix, active_root_canon, target_opt, mount_prefix) = if is_virtual_root {
+        (String::new(), root_canon.clone(), None, None)
     } else {
-        match safe_resolve(&root_canon, rel_path) {
-            Some(p) => p,
-            None => return (StatusCode::FORBIDDEN, "Acceso denegado.").into_response(),
+        let Some((rp, rc, t)) = share.resolve_virtual_path(rel_path) else {
+            return (StatusCode::FORBIDDEN, "Acceso denegado.").into_response();
+        };
+        if !t.exists()
+            || (!rp.is_empty()
+                && share.is_virtual_path_hidden(&rp, &rc, &t, &rules, profile.as_deref()))
+        {
+            return (StatusCode::NOT_FOUND, "Ruta no encontrada.").into_response();
         }
+        let mp = if is_multi_root {
+            rp.split('/').next().map(|s| s.to_string())
+        } else {
+            None
+        };
+        (rp, rc, Some(t), mp)
     };
 
-    let rules = state.rules.read().unwrap_or_else(|e| e.into_inner()).clone();
-    let rel_posix = to_posix_rel(&root_canon, &target);
-    if !target.exists()
-        || (target != root_canon
-            && share.is_path_hidden(&root_canon, &target, &rules, profile.as_deref()))
-    {
-        return (StatusCode::NOT_FOUND, "Ruta no encontrada.").into_response();
-    }
-
-    let root_name = root_canon
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "Carpeta".to_string());
+    let root_name = if is_multi_root {
+        format!(
+            "{} ({} carpetas)",
+            share.session_name,
+            share.mounted_roots().len()
+        )
+    } else {
+        root_canon
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Carpeta".to_string())
+    };
     let base_prefix = share.base_prefix();
 
     let key_suffix_q = match (&used_query_user, &used_query_key) {
@@ -547,100 +561,104 @@ pub(super) fn render_browse(
     let state_url = format!("{base_prefix}/_state{key_q_only}");
     let initial_sig = compute_share_signature(&share, &rules, profile.as_deref());
 
-    if target.is_file() {
-        let allow_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
-        let encoded_rel = encode_path_segments(&rel_posix);
-        let view_url = format!("{base_prefix}/view/{encoded_rel}{key_q_only}");
-        let raw_url = format!("{base_prefix}/raw/{encoded_rel}{key_q_only}");
-        let ext = target
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let fname = target
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
+    if let Some(ref target) = target_opt {
+        if target.is_file() {
+            let allow_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
+            let encoded_rel = encode_path_segments(&rel_posix);
+            let view_url = format!("{base_prefix}/view/{encoded_rel}{key_q_only}");
+            let raw_url = format!("{base_prefix}/raw/{encoded_rel}{key_q_only}");
+            let ext = target
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let fname = target
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
 
-        let content_html = if IMAGE_EXTS.contains(&ext.as_str()) {
-            format!(
-                "<div class='preview-box'><img src='{view_url}' alt='{}' /></div>",
-                html_escape(&fname)
-            )
-        } else if VIDEO_EXTS.contains(&ext.as_str()) {
-            let nodl = if allow_dl { "" } else { "nodownload" };
-            format!(
-                "<div class='preview-box'><video controls preload='metadata' controlsList='{nodl}'><source src='{view_url}' /></video></div>"
-            )
-        } else if AUDIO_EXTS.contains(&ext.as_str()) {
-            let nodl = if allow_dl { "" } else { "nodownload" };
-            format!(
-                "<div class='preview-box'><audio controls preload='metadata' controlsList='{nodl}'><source src='{view_url}' /></audio></div>"
-            )
-        } else if PDF_EXTS.contains(&ext.as_str()) {
-            let tb = if allow_dl { 1 } else { 0 };
-            format!("<div class='preview-box'><iframe src='{view_url}#toolbar={tb}'></iframe></div>")
-        } else if DESIGN_EXTS.contains(&ext.as_str()) {
-            if ext == "ai" {
+            let content_html = if IMAGE_EXTS.contains(&ext.as_str()) {
+                format!(
+                    "<div class='preview-box'><img src='{view_url}' alt='{}' /></div>",
+                    html_escape(&fname)
+                )
+            } else if VIDEO_EXTS.contains(&ext.as_str()) {
+                let nodl = if allow_dl { "" } else { "nodownload" };
+                format!(
+                    "<div class='preview-box'><video controls preload='metadata' controlsList='{nodl}'><source src='{view_url}' /></video></div>"
+                )
+            } else if AUDIO_EXTS.contains(&ext.as_str()) {
+                let nodl = if allow_dl { "" } else { "nodownload" };
+                format!(
+                    "<div class='preview-box'><audio controls preload='metadata' controlsList='{nodl}'><source src='{view_url}' /></audio></div>"
+                )
+            } else if PDF_EXTS.contains(&ext.as_str()) {
                 let tb = if allow_dl { 1 } else { 0 };
                 format!(
-                    "<div class='preview-box'><p class='meta'>Vista previa .ai:</p><iframe src='{view_url}#toolbar={tb}'></iframe></div>"
+                    "<div class='preview-box'><iframe src='{view_url}#toolbar={tb}'></iframe></div>"
                 )
+            } else if DESIGN_EXTS.contains(&ext.as_str()) {
+                if ext == "ai" {
+                    let tb = if allow_dl { 1 } else { 0 };
+                    format!(
+                        "<div class='preview-box'><p class='meta'>Vista previa .ai:</p><iframe src='{view_url}#toolbar={tb}'></iframe></div>"
+                    )
+                } else {
+                    let hint = if allow_dl {
+                        format!(" Puedes <a href='{raw_url}'>descargarlo aquí</a>.")
+                    } else {
+                        " Las descargas están desactivadas.".to_string()
+                    };
+                    format!(
+                        "<div class='preview-box'><p class='meta'>Formato propietario <strong>.{}</strong>.{hint}</p></div>",
+                        html_escape(&ext)
+                    )
+                }
+            } else if rules.is_readable_text(target) {
+                let text = fs::read(target)
+                    .map(|b| String::from_utf8_lossy(&b).to_string())
+                    .unwrap_or_default();
+                format!("<pre><code>{}</code></pre>", html_escape(&text))
             } else {
                 let hint = if allow_dl {
                     format!(" Puedes <a href='{raw_url}'>descargarlo aquí</a>.")
                 } else {
                     " Las descargas están desactivadas.".to_string()
                 };
-                format!(
-                    "<div class='preview-box'><p class='meta'>Formato propietario <strong>.{}</strong>.{hint}</p></div>",
-                    html_escape(&ext)
-                )
-            }
-        } else if rules.is_readable_text(&target) {
-            let text = fs::read(&target)
-                .map(|b| String::from_utf8_lossy(&b).to_string())
-                .unwrap_or_default();
-            format!("<pre><code>{}</code></pre>", html_escape(&text))
-        } else {
-            let hint = if allow_dl {
-                format!(" Puedes <a href='{raw_url}'>descargarlo aquí</a>.")
-            } else {
-                " Las descargas están desactivadas.".to_string()
+                format!("<p class='meta'>Archivo binario o mayor al límite configurado.{hint}</p>")
             };
-            format!("<p class='meta'>Archivo binario o mayor al límite configurado.{hint}</p>")
-        };
 
-        let (dl_header_html, dl_mobile_html) = if allow_dl {
-            let btn = format!(
-                "<a class='btn' href='{raw_url}'>{LUCIDE_DOWNLOAD_SVG}<span>Descargar archivo</span></a>"
-            );
-            (
-                format!("<div class='dl-desktop'>{btn}</div>"),
-                format!("<div class='dl-mobile'>{btn}</div>"),
-            )
-        } else {
-            (
-                "<div><span class='badge'>Solo lectura</span></div>".to_string(),
-                String::new(),
-            )
-        };
+            let (dl_header_html, dl_mobile_html) = if allow_dl {
+                let btn = format!(
+                    "<a class='btn' href='{raw_url}'>{LUCIDE_DOWNLOAD_SVG}<span>Descargar archivo</span></a>"
+                );
+                (
+                    format!("<div class='dl-desktop'>{btn}</div>"),
+                    format!("<div class='dl-mobile'>{btn}</div>"),
+                )
+            } else {
+                (
+                    "<div><span class='badge'>Solo lectura</span></div>".to_string(),
+                    String::new(),
+                )
+            };
 
-        let path_nav = render_path_navbar(&base_prefix, &rel_posix, &key_q_only, true);
-        let live_script = render_live_sync_script(&state_url, &initial_sig, "file-view");
-        let body_cls = if allow_dl {
-            "file-view"
-        } else {
-            "file-view no-copy"
-        };
-        return Html(format!(
-            "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='{body_cls}'>\
-             <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span>{logout_html}</div></div>{dl_header_html}</div>\
-             {path_nav}{content_html}{dl_mobile_html}{live_script}</body></html>",
-            html_escape(&fname),
-            html_escape(&root_name)
-        ))
-        .into_response();
+            let path_nav = render_path_navbar(&base_prefix, &rel_posix, &key_q_only, true);
+            let live_script = render_live_sync_script(&state_url, &initial_sig, "file-view");
+            let body_cls = if allow_dl {
+                "file-view"
+            } else {
+                "file-view no-copy"
+            };
+            return Html(format!(
+                "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='{body_cls}'>\
+                 <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span>{logout_html}</div></div>{dl_header_html}</div>\
+                 {path_nav}{content_html}{dl_mobile_html}{live_script}</body></html>",
+                html_escape(&fname),
+                html_escape(&root_name)
+            ))
+            .into_response();
+        }
     }
 
     let mode_badge = if share.allow_downloads {
@@ -649,29 +667,60 @@ pub(super) fn render_browse(
         "Solo lectura"
     };
 
-    let mut entries: Vec<PathBuf> = fs::read_dir(&target)
-        .ok()
-        .map(|rd| {
-            rd.filter_map(|e| e.ok().map(|x| x.path()))
-                .filter(|p| !share.is_path_hidden(&root_canon, p, &rules, profile.as_deref()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let entries: Vec<(String, String, PathBuf)> = if is_virtual_root {
+        share
+            .mounted_roots()
+            .into_iter()
+            .filter(|(mname, mdir)| {
+                mdir.is_dir() && !share.is_hidden_effective(mname, false, profile.as_deref())
+            })
+            .map(|(mname, mdir)| (mname.clone(), mname, mdir))
+            .collect()
+    } else if let Some(ref target) = target_opt {
+        let mut list: Vec<(String, String, PathBuf)> = fs::read_dir(target)
+            .ok()
+            .map(|rd| {
+                rd.filter_map(|e| e.ok().map(|x| x.path()))
+                    .filter_map(|p| {
+                        let sub_rel = to_posix_rel(&active_root_canon, &p);
+                        let entry_rel_posix = match &mount_prefix {
+                            Some(mp) => {
+                                if sub_rel.is_empty() {
+                                    mp.clone()
+                                } else {
+                                    format!("{mp}/{sub_rel}")
+                                }
+                            }
+                            None => sub_rel,
+                        };
+                        if share.is_virtual_path_hidden(
+                            &entry_rel_posix,
+                            &active_root_canon,
+                            &p,
+                            &rules,
+                            profile.as_deref(),
+                        ) {
+                            return None;
+                        }
+                        let name = p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        Some((name, entry_rel_posix, p))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
 
-    entries.sort_by(|a, b| {
-        b.is_dir().cmp(&a.is_dir()).then_with(|| {
-            a.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_ascii_lowercase()
-                .cmp(
-                    &b.file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_ascii_lowercase(),
-                )
-        })
-    });
+        list.sort_by(|a, b| {
+            b.2.is_dir()
+                .cmp(&a.2.is_dir())
+                .then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))
+        });
+        list
+    } else {
+        Vec::new()
+    };
 
     let allow_dir_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
     let mut downloadable_count = 0usize;
@@ -679,13 +728,8 @@ pub(super) fn render_browse(
     let mut folders_html = String::new();
     let mut files_html = String::new();
 
-    for entry in entries {
-        let entry_rel_posix = to_posix_rel(&root_canon, &entry);
+    for (name, entry_rel_posix, entry) in entries {
         let erel = encode_path_segments(&entry_rel_posix);
-        let name = entry
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
         let name_esc = html_escape(&name);
         let can_dl = allow_dir_dl && share.is_download_allowed_for(&entry_rel_posix, profile.as_deref());
         let (li_attrs, cb_html) = if can_dl {

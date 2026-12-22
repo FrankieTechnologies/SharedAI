@@ -250,6 +250,7 @@ fn seed_demo_state(state: &mut AppState) {
     let share1 = SharedFolder {
         id: "demo_share_1".to_string(),
         root_dir: cwd.clone(),
+        extra_dirs: Vec::new(),
         session_name: "sharedxai".to_string(),
         secret_token: "a9f3c21b8e4d".to_string(),
         active: true,
@@ -306,6 +307,7 @@ fn seed_demo_state(state: &mut AppState) {
     let share2 = SharedFolder {
         id: "demo_share_2".to_string(),
         root_dir: cwd.join("src"),
+        extra_dirs: Vec::new(),
         session_name: "solo-codigo".to_string(),
         secret_token: "7b2e19fa04c1".to_string(),
         active: true,
@@ -333,6 +335,7 @@ fn seed_demo_state(state: &mut AppState) {
     let share3 = SharedFolder {
         id: "demo_share_3".to_string(),
         root_dir: cwd.join("legacy-python"),
+        extra_dirs: Vec::new(),
         session_name: "legacy-scripts".to_string(),
         secret_token: "5d88e1092a3f".to_string(),
         active: false,

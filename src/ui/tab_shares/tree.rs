@@ -178,11 +178,19 @@ pub(super) fn render_right_tree(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
 
-                    let root_name = share
-                        .root_dir
-                        .file_name()
-                        .map(|n| format!("{}/", n.to_string_lossy()))
-                        .unwrap_or_else(|| "/".to_string());
+                    let root_name = if share.is_multi_root() {
+                        format!(
+                            "{}/ ({} carpetas)",
+                            share.session_name,
+                            share.mounted_roots().len()
+                        )
+                    } else {
+                        share
+                            .root_dir
+                            .file_name()
+                            .map(|n| format!("{}/", n.to_string_lossy()))
+                            .unwrap_or_else(|| "/".to_string())
+                    };
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(
                             Vec2::new(ui.available_width(), 24.0),

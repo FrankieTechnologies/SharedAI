@@ -175,18 +175,36 @@ pub(super) fn render_right_overview(
     if is_renaming {
         ui.add_space(6.0);
     }
+    let raw_path_lbl = if share.is_multi_root() {
+        format!(
+            "{} (+{} más)",
+            share.root_dir.display(),
+            share.extra_dirs.len()
+        )
+    } else {
+        share.root_dir.display().to_string()
+    };
     let path_str = truncate_text_to_width(
         ui.painter(),
-        &share.root_dir.display().to_string(),
+        &raw_path_lbl,
         FontId::monospace(10.5),
         ui.available_width(),
     );
-    ui.label(
+    let path_resp = ui.label(
         RichText::new(path_str)
             .monospace()
             .size(10.5)
             .color(pal.on_surface_muted),
     );
+    if share.is_multi_root() {
+        let all_dirs = share
+            .mounted_roots()
+            .into_iter()
+            .map(|(n, p)| format!("{n}: {}", p.display()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        path_resp.on_hover_text(all_dirs);
+    }
     ui.add_space(10.0);
 
     let w = ui.available_width();

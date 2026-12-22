@@ -86,26 +86,118 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
             ui.set_width(ui.available_width());
             let inner_w = ui.available_width();
 
-            let folder_txt = if state.config.last_folder.is_empty() {
-                "Arrastra una carpeta aquí o pulsa Elegir...".to_string()
+            if state.draft_extra_dirs.is_empty() {
+                let folder_txt = if state.config.last_folder.is_empty() {
+                    "Arrastra una carpeta aquí o pulsa Elegir...".to_string()
+                } else {
+                    truncate_text_to_width(
+                        ui.painter(),
+                        &state.config.last_folder,
+                        FontId::monospace(11.5),
+                        inner_w,
+                    )
+                };
+                ui.label(
+                    RichText::new(folder_txt)
+                        .monospace()
+                        .size(11.5)
+                        .color(if state.config.last_folder.is_empty() {
+                            pal.on_surface_muted
+                        } else {
+                            pal.on_surface
+                        }),
+                );
             } else {
-                truncate_text_to_width(
-                    ui.painter(),
-                    &state.config.last_folder,
-                    FontId::monospace(11.5),
-                    inner_w,
-                )
-            };
-            ui.label(
-                RichText::new(folder_txt)
-                    .monospace()
-                    .size(11.5)
-                    .color(if state.config.last_folder.is_empty() {
-                        pal.on_surface_muted
+                let mut remove_primary = false;
+                let mut remove_extra_idx: Option<usize> = None;
+                let row_txt_w = (inner_w - 28.0).max(80.0);
+
+                // Carpeta principal
+                let primary_str = state.config.last_folder.trim().to_string();
+                if !primary_str.is_empty() {
+                    ui.horizontal(|ui| {
+                        let txt = truncate_text_to_width(
+                            ui.painter(),
+                            &primary_str,
+                            FontId::monospace(11.0),
+                            row_txt_w,
+                        );
+                        ui.label(
+                            RichText::new(txt)
+                                .monospace()
+                                .size(11.0)
+                                .color(pal.on_surface),
+                        )
+                        .on_hover_text(&primary_str);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+                            if resp.hovered() {
+                                ui.painter().rect_filled(r, CornerRadius::same(4), pal.red_soft);
+                            }
+                            paint_glyph(
+                                ui.painter(),
+                                r.center(),
+                                Icon::X,
+                                11.0,
+                                if resp.hovered() { pal.red_disconnect } else { pal.on_surface_muted },
+                            );
+                            if resp.on_hover_text("Quitar carpeta").clicked() {
+                                remove_primary = true;
+                            }
+                        });
+                    });
+                }
+
+                // Carpetas adicionales acumuladas para el mismo enlace
+                for (idx, extra) in state.draft_extra_dirs.iter().enumerate() {
+                    let extra_str = extra.display().to_string();
+                    ui.horizontal(|ui| {
+                        let txt = truncate_text_to_width(
+                            ui.painter(),
+                            &extra_str,
+                            FontId::monospace(11.0),
+                            row_txt_w,
+                        );
+                        ui.label(
+                            RichText::new(txt)
+                                .monospace()
+                                .size(11.0)
+                                .color(pal.on_surface),
+                        )
+                        .on_hover_text(&extra_str);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+                            if resp.hovered() {
+                                ui.painter().rect_filled(r, CornerRadius::same(4), pal.red_soft);
+                            }
+                            paint_glyph(
+                                ui.painter(),
+                                r.center(),
+                                Icon::X,
+                                11.0,
+                                if resp.hovered() { pal.red_disconnect } else { pal.on_surface_muted },
+                            );
+                            if resp.on_hover_text("Quitar carpeta").clicked() {
+                                remove_extra_idx = Some(idx);
+                            }
+                        });
+                    });
+                }
+
+                if remove_primary {
+                    if !state.draft_extra_dirs.is_empty() {
+                        let next = state.draft_extra_dirs.remove(0);
+                        state.config.last_folder = next.display().to_string();
                     } else {
-                        pal.on_surface
-                    }),
-            );
+                        state.config.last_folder.clear();
+                    }
+                    state.config.save();
+                } else if let Some(idx) = remove_extra_idx {
+                    if idx < state.draft_extra_dirs.len() {
+                        state.draft_extra_dirs.remove(idx);
+                    }
+                }
+            }
 
             ui.add_space(8.0);
             let port_w = 68.0;
@@ -162,10 +254,15 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                 if small_secondary_icon_btn(ui, pal, Icon::FolderOpen, "Elegir", btn_w, 30.0) {
                     let mut dlg = rfd::FileDialog::new();
                     let cur = PathBuf::from(state.config.last_folder.trim());
-                    if cur.exists() && cur.is_dir() {
-                        dlg = dlg.set_directory(&cur);
+                    if cur.exists() {
+                        let start_dir = cur
+                            .parent()
+                            .filter(|p| p.exists() && p.is_dir())
+                            .unwrap_or(&cur);
+                        dlg = dlg.set_directory(start_dir);
                     }
                     if let Some(dir) = dlg.pick_folder() {
+                        state.draft_extra_dirs.retain(|d| *d != dir);
                         state.config.last_folder = dir.display().to_string();
                         state.config.save();
                         state.status_error = None;
@@ -173,17 +270,30 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                 }
                 ui.add_space(btn_gap);
                 if small_accent_btn(ui, pal, "+ Añadir", btn_w_right, 30.0) {
-                    let folder = PathBuf::from(state.config.last_folder.trim());
-                    let s_in = state.session_buf.clone();
-                    let t_in = state.token_buf.clone();
-                    let dl = state.config.allow_downloads;
-                    match state.add_share(folder, &s_in, &t_in, dl) {
-                        Ok(_) => {
-                            state.session_buf.clear();
-                            state.token_buf.clear();
-                            state.status_error = None;
+                    let mut dlg = rfd::FileDialog::new();
+                    let anchor = state
+                        .draft_extra_dirs
+                        .last()
+                        .cloned()
+                        .unwrap_or_else(|| PathBuf::from(state.config.last_folder.trim()));
+                    if anchor.exists() {
+                        let start_dir = anchor
+                            .parent()
+                            .filter(|p| p.exists() && p.is_dir())
+                            .unwrap_or(&anchor);
+                        dlg = dlg.set_directory(start_dir);
+                    }
+                    if let Some(dir) = dlg.pick_folder() {
+                        if state.config.last_folder.trim().is_empty() {
+                            state.config.last_folder = dir.display().to_string();
+                            state.config.save();
+                        } else {
+                            let primary = PathBuf::from(state.config.last_folder.trim());
+                            if dir != primary && !state.draft_extra_dirs.contains(&dir) {
+                                state.draft_extra_dirs.push(dir);
+                            }
                         }
-                        Err(e) => state.status_error = Some(e),
+                        state.status_error = None;
                     }
                 }
             });
@@ -1128,6 +1238,13 @@ fn render_right_panel(
             ) {
                 state.stop_all();
             }
+            ui.add_space(6.0);
+            if secondary_btn(ui, pal, Icon::FolderOpen, "Nuevo compartido") {
+                match state.add_share_from_draft() {
+                    Ok(_) => state.status_error = None,
+                    Err(e) => state.status_error = Some(e),
+                }
+            }
         } else if srv_running {
             if primary_cta_btn(
                 ui,
@@ -1141,6 +1258,13 @@ fn render_right_panel(
             ui.add_space(6.0);
             if secondary_btn(ui, pal, Icon::Power, "Detener servidor local") {
                 state.stop_all();
+            }
+            ui.add_space(6.0);
+            if secondary_btn(ui, pal, Icon::FolderOpen, "Nuevo compartido") {
+                match state.add_share_from_draft() {
+                    Ok(_) => state.status_error = None,
+                    Err(e) => state.status_error = Some(e),
+                }
             }
         } else {
             if primary_cta_btn(
