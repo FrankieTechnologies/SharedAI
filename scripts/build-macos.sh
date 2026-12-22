@@ -17,7 +17,7 @@ OUT_DIR="$ROOT_DIR/target/packages"
 APP_NAME="SharedxAI"
 APP_SLUG="sharedxai"
 BIN_NAME="sharedxai"
-BUNDLE_ID="com.herozagastudios.sharedxai"
+BUNDLE_ID="com.frankietech.sharedxai"
 
 VER="$(awk '/^\[package\]/{f=1;next}/^\[/{f=0} f && /^version[[:space:]]*=/{gsub(/.*=[[:space:]]*"|".*/,""); print; exit}' "$ROOT_DIR/Cargo.toml")"
 if [[ -z "$VER" ]]; then
