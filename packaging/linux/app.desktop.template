@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=__APP_NAME__
+Comment=__APP_DESC__
+Exec=__BIN_NAME__
+Icon=__APP_SLUG__
+Terminal=false
+Categories=Utility;
+StartupWMClass=__APP_NAME__

@@ -4,6 +4,10 @@ version = "0.15.1"
 edition = "2021"
 description = "Comparte carpetas locales para IA mediante servidor HTTP embebido, túneles o GitHub Gists"
 
+[package.metadata.winres]
+ProductName = "ShareDxAI"
+FileDescription = "ShareDxAI"
+
 [dependencies]
 anyhow = "1.0"
 axum = "0.8"

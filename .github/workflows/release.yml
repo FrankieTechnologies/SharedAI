@@ -1,0 +1,126 @@
+name: Build Multi-Platform Releases (Windows, macOS, Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows (x64, x86, arm64 + Universal)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,i686-pc-windows-msvc,aarch64-pc-windows-msvc
+
+      - name: Ensure Inno Setup 7
+        shell: pwsh
+        run: |
+          $innoDirs = @("C:\Program Files\Inno Setup 7", "C:\Program Files (x86)\Inno Setup 7")
+          $found = $innoDirs | Where-Object { Test-Path (Join-Path $_ "ISCC.exe") } | Select-Object -First 1
+          if (-not $found) {
+            $url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe"
+            $installer = Join-Path $env:TEMP "innosetup-7-x64.exe"
+            Invoke-WebRequest -Uri $url -OutFile $installer
+            $proc = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/ALLUSERS" -Wait -PassThru
+            Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+            if ($proc.ExitCode -ne 0) { throw "Inno Setup 7 installer failed ($($proc.ExitCode))" }
+          }
+
+      - name: Build Windows Packages
+        shell: pwsh
+        run: .\scripts\build-windows.ps1 -Strict
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-windows
+          path: target/packages/*
+
+  build-macos:
+    name: macOS Universal (Apple Silicon + Intel)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Build macOS DMGs (Universal, Silicon, Intel)
+        run: |
+          chmod +x scripts/build-macos.sh
+          ./scripts/build-macos.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-macos
+          path: target/packages/*
+
+  build-linux:
+    name: Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install egui/eframe Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libssl-dev libgtk-3-dev libatk1.0-dev \
+            pkg-config fuse libfuse2
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build Linux Packages (.tar.gz + .deb)
+        run: |
+          chmod +x scripts/build-linux.sh
+          ./scripts/build-linux.sh ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-linux-${{ matrix.arch }}
+          path: target/packages/*
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Consolidate SHA256SUMS.txt
+        run: |
+          cd dist
+          rm -f SHA256SUMS*.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
