@@ -22,24 +22,43 @@ pub fn render_sync_tab(
     pal: &ThemePalette,
 ) {
     if cfg!(windows) && !state.is_winfsp_available() {
+        let installing = state.winfsp_installing;
+        let status_msg = state.winfsp_install_msg.clone();
         egui::Frame::new()
             .fill(pal.amber_pause.gamma_multiply(0.14))
             .stroke(Stroke::new(1.0, pal.amber_pause.gamma_multiply(0.45)))
             .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(10, 7))
+            .inner_margin(Margin::symmetric(10, 8))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(
-                            "WinFsp no está instalado. Instálalo (o ejecuta el instalador de SharedxAI) para montar discos virtuales bajo demanda.",
-                        )
-                        .size(11.5)
-                        .color(pal.on_surface),
-                    );
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(
+                                "WinFsp no está instalado. Instálalo en 1 clic para montar discos virtuales bajo demanda.",
+                            )
+                            .size(11.5)
+                            .color(pal.on_surface),
+                        );
+                        if let Some(ref msg) = status_msg {
+                            ui.label(
+                                RichText::new(msg)
+                                    .size(10.5)
+                                    .color(if installing {
+                                        pal.on_surface_muted
+                                    } else {
+                                        pal.red_disconnect
+                                    }),
+                            );
+                        }
+                    });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if small_accent_btn(ui, pal, "Descargar WinFsp", 122.0, 24.0) {
-                            let _ = open::that("https://github.com/winfsp/winfsp/releases");
+                        if installing {
+                            ui.add_enabled_ui(false, |ui| {
+                                let _ = small_secondary_btn(ui, pal, "Instalando…", 118.0, 26.0);
+                            });
+                        } else if small_accent_btn(ui, pal, "Instalar WinFsp", 118.0, 26.0) {
+                            state.start_install_winfsp();
                         }
                     });
                 });

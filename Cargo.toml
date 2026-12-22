@@ -1,6 +1,6 @@
 [package]
 name = "sharedxai"
-version = "0.19.0"
+version = "0.20.0"
 edition = "2021"
 description = "Comparte carpetas locales para IA mediante servidor HTTP embebido, túneles o GitHub Gists"
 authors = ["Frankie Technologies"]

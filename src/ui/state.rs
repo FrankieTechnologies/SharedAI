@@ -131,6 +131,10 @@ pub enum AsyncUiResult {
         ok: bool,
         msg: String,
     },
+    WinFspInstallFinished {
+        ok: bool,
+        msg: String,
+    },
 }
 
 pub struct AppState {
@@ -284,6 +288,8 @@ pub struct AppState {
     pub sync_client_mgr: SyncClientManager,
     pub winfsp_installed: bool,
     pub winfsp_last_check: Instant,
+    pub winfsp_installing: bool,
+    pub winfsp_install_msg: Option<String>,
     pub selected_sync_id: Option<String>,
     pub sync_right_view: SyncRightView,
     pub sync_add_url_buf: String,
@@ -505,6 +511,8 @@ impl AppState {
             sync_client_mgr,
             winfsp_installed: crate::core::sync::drive::is_winfsp_installed(),
             winfsp_last_check: Instant::now(),
+            winfsp_installing: false,
+            winfsp_install_msg: None,
             selected_sync_id: initial_sync_id,
             sync_right_view: SyncRightView::Overview,
             sync_add_url_buf: String::new(),
@@ -1474,6 +1482,17 @@ impl AppState {
                         self.status_error = None;
                     }
                 }
+                AsyncUiResult::WinFspInstallFinished { ok, msg } => {
+                    self.winfsp_installing = false;
+                    self.winfsp_installed = crate::core::sync::drive::is_winfsp_installed();
+                    self.winfsp_last_check = Instant::now();
+                    self.push_log(LogSource::Server, msg.clone());
+                    if ok && self.winfsp_installed {
+                        self.winfsp_install_msg = None;
+                    } else {
+                        self.winfsp_install_msg = Some(msg);
+                    }
+                }
             }
         }
 
@@ -1665,6 +1684,24 @@ impl AppState {
             self.winfsp_last_check = Instant::now();
         }
         self.winfsp_installed
+    }
+
+    pub fn start_install_winfsp(&mut self) {
+        if self.winfsp_installing {
+            return;
+        }
+        self.winfsp_installing = true;
+        self.winfsp_install_msg =
+            Some("Descargando e instalando WinFsp… Acepta el aviso de UAC si aparece.".to_string());
+        let tx = self.async_tx.clone();
+        self.rt.spawn(async move {
+            let res = crate::core::sync::drive::download_and_install_winfsp().await;
+            let (ok, msg) = match res {
+                Ok(m) => (true, m),
+                Err(e) => (false, e),
+            };
+            let _ = tx.send(AsyncUiResult::WinFspInstallFinished { ok, msg });
+        });
     }
 
     pub fn save_sync_mounts_now(&self) {

@@ -149,6 +149,137 @@ pub fn is_winfsp_installed() -> bool {
     false
 }
 
+pub const WINFSP_VERSION: &str = "2.2.26323";
+pub const WINFSP_MSI_URL: &str =
+    "https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi";
+pub const WINFSP_MSI_SHA256: &str =
+    "36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19";
+
+#[cfg(windows)]
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for b in hash {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+/// Descarga (si hace falta) el MSI oficial de WinFsp, verifica su SHA-256 y lo instala
+/// mediante `msiexec` solicitando elevación UAC una sola vez.
+#[cfg(windows)]
+pub async fn download_and_install_winfsp() -> Result<String, String> {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    if is_winfsp_installed() {
+        return Ok("WinFsp ya está instalado.".to_string());
+    }
+
+    // 1. Buscar un MSI local junto al ejecutable (útil si el usuario distribuye el MSI junto al portable)
+    let local_msi: Option<PathBuf> = std::env::current_exe().ok().and_then(|exe| {
+        let dir = exe.parent()?;
+        for name in [format!("winfsp-{WINFSP_VERSION}.msi"), "winfsp.msi".to_string()] {
+            let cand = dir.join(name);
+            if cand.is_file() {
+                if let Ok(bytes) = std::fs::read(&cand) {
+                    if sha256_hex(&bytes) == WINFSP_MSI_SHA256 {
+                        return Some(cand);
+                    }
+                }
+            }
+        }
+        None
+    });
+
+    let (msi_path, cleanup_temp) = if let Some(p) = local_msi {
+        (p, false)
+    } else {
+        let temp_path = std::env::temp_dir().join(format!("sharedxai-winfsp-{WINFSP_VERSION}.msi"));
+        let already_valid = std::fs::read(&temp_path)
+            .map(|b| sha256_hex(&b) == WINFSP_MSI_SHA256)
+            .unwrap_or(false);
+
+        if !already_valid {
+            let client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(120))
+                .user_agent("SharedxAI")
+                .build()
+                .map_err(|e| format!("Error iniciando cliente HTTP: {e}"))?;
+
+            let resp = client
+                .get(WINFSP_MSI_URL)
+                .send()
+                .await
+                .map_err(|e| format!("No se pudo descargar WinFsp: {e}"))?;
+
+            if !resp.status().is_success() {
+                return Err(format!(
+                    "Descarga de WinFsp falló (HTTP {}).",
+                    resp.status().as_u16()
+                ));
+            }
+
+            let bytes = resp
+                .bytes()
+                .await
+                .map_err(|e| format!("Error leyendo descarga de WinFsp: {e}"))?;
+
+            let actual = sha256_hex(&bytes);
+            if actual != WINFSP_MSI_SHA256 {
+                return Err(format!(
+                    "Verificación SHA-256 inválida para WinFsp (obtenido {actual})."
+                ));
+            }
+
+            std::fs::write(&temp_path, &bytes)
+                .map_err(|e| format!("No se pudo guardar el instalador temporal: {e}"))?;
+        }
+        (temp_path, true)
+    };
+
+    // 2. Ejecutar msiexec con barra de progreso básica (/qb!) para que Windows muestre UAC una sola vez
+    let msi_for_run = msi_path.clone();
+    let status_res = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("msiexec.exe")
+            .arg("/i")
+            .arg(&msi_for_run)
+            .arg("/qb!")
+            .arg("/norestart")
+            .arg("ADDLOCAL=Core")
+            .status()
+    })
+    .await
+    .map_err(|e| format!("Error esperando a msiexec: {e}"))?;
+
+    if cleanup_temp {
+        let _ = std::fs::remove_file(&msi_path);
+    }
+
+    let status = status_res.map_err(|e| format!("No se pudo lanzar msiexec: {e}"))?;
+    let code = status.code().unwrap_or(-1);
+    match code {
+        0 | 3010 => {
+            if is_winfsp_installed() {
+                Ok("WinFsp instalado correctamente.".to_string())
+            } else {
+                Ok("WinFsp instalado. Si la unidad no aparece aún, reinicia Windows.".to_string())
+            }
+        }
+        1602 => Err("Instalación cancelada por el usuario.".to_string()),
+        _ => Err(format!(
+            "El instalador de WinFsp terminó con código {code}."
+        )),
+    }
+}
+
+#[cfg(not(windows))]
+pub async fn download_and_install_winfsp() -> Result<String, String> {
+    Err("WinFsp solo aplica en Windows.".to_string())
+}
+
 /// Registra en HKCU las opciones del menú contextual del Explorador de Windows:
 /// - "Mantener en offline (SharedxAI)"
 /// - "Liberar espacio (SharedxAI)"
