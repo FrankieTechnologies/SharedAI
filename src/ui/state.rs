@@ -912,22 +912,7 @@ impl AppState {
 
         // Si no hay ningún shared ni MCP activo pero hay una carpeta seleccionada en Túneles, la añade/activa
         if self.active_shares_count() == 0 && self.active_mcp_count() == 0 {
-            if self.total_shares_count() == 0 && self.total_mcp_count() == 0 {
-                let folder = PathBuf::from(self.config.last_folder.trim());
-                if !folder.exists() || !folder.is_dir() {
-                    self.status_error =
-                        Some("Selecciona/activa una carpeta o un perfil MCP primero.".to_string());
-                    return;
-                }
-                let session_in = self.session_buf.clone();
-                let token_in = self.token_buf.clone();
-                let allow_dl = self.config.allow_downloads;
-                if let Err(e) = self.add_share(folder, &session_in, &token_in, allow_dl) {
-                    self.status_error = Some(e);
-                    return;
-                }
-            } else if self.active_tab == AppTab::McpProfiles || self.active_tab == AppTab::McpCreate
-            {
+            if self.active_tab == AppTab::McpProfiles || self.active_tab == AppTab::McpCreate {
                 if let Some(ref mid) = self.selected_mcp_id.clone() {
                     if let Ok(mut guard) = self.mcp_profiles.write() {
                         if let Some(p) = guard.iter_mut().find(|m| m.id == *mid) {
@@ -936,13 +921,46 @@ impl AppState {
                     }
                     self.save_mcp_now();
                 }
-            } else if let Some(ref sid) = self.selected_share_id.clone() {
-                if let Ok(mut guard) = self.shares.write() {
-                    if let Some(sh) = guard.iter_mut().find(|s| s.id == *sid) {
-                        sh.active = true;
+            } else {
+                let folder = PathBuf::from(self.config.last_folder.trim());
+                let prefer_last_folder = self.active_tab == AppTab::Tunnel
+                    || (self.total_shares_count() == 0 && self.total_mcp_count() == 0);
+                if prefer_last_folder && folder.exists() && folder.is_dir() {
+                    let existing_id = self.shares.read().ok().and_then(|g| {
+                        g.iter()
+                            .find(|s| s.root_dir == folder)
+                            .map(|s| s.id.clone())
+                    });
+                    if let Some(sid) = existing_id {
+                        if let Ok(mut guard) = self.shares.write() {
+                            if let Some(sh) = guard.iter_mut().find(|s| s.id == sid) {
+                                sh.active = true;
+                            }
+                        }
+                        self.selected_share_id = Some(sid);
+                        self.save_shares_now();
+                        self.refresh_selected_tree();
+                    } else {
+                        let session_in = self.session_buf.clone();
+                        let token_in = self.token_buf.clone();
+                        let allow_dl = self.config.allow_downloads;
+                        if let Err(e) = self.add_share(folder, &session_in, &token_in, allow_dl) {
+                            self.status_error = Some(e);
+                            return;
+                        }
                     }
+                } else if let Some(ref sid) = self.selected_share_id.clone() {
+                    if let Ok(mut guard) = self.shares.write() {
+                        if let Some(sh) = guard.iter_mut().find(|s| s.id == *sid) {
+                            sh.active = true;
+                        }
+                    }
+                    self.save_shares_now();
+                } else {
+                    self.status_error =
+                        Some("Selecciona/activa una carpeta o un perfil MCP primero.".to_string());
+                    return;
                 }
-                self.save_shares_now();
             }
         }
 

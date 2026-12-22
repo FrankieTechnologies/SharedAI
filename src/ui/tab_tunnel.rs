@@ -160,9 +160,15 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
             let btn_w_right = (inner_w - btn_gap - btn_w).max(80.0);
             ui.horizontal(|ui| {
                 if small_secondary_icon_btn(ui, pal, Icon::FolderOpen, "Elegir", btn_w, 30.0) {
-                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    let mut dlg = rfd::FileDialog::new();
+                    let cur = PathBuf::from(state.config.last_folder.trim());
+                    if cur.exists() && cur.is_dir() {
+                        dlg = dlg.set_directory(&cur);
+                    }
+                    if let Some(dir) = dlg.pick_folder() {
                         state.config.last_folder = dir.display().to_string();
                         state.config.save();
+                        state.status_error = None;
                     }
                 }
                 ui.add_space(btn_gap);

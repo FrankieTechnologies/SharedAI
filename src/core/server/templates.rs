@@ -224,6 +224,7 @@ const STYLE: &str = r#"
   .sel-bar-info { font-size: 14px; font-weight: 600; color: #f3f0ef; }
   .sel-bar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   pre { background: #181818; border: 1px solid #313030; padding: 16px; border-radius: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; font-size: 13px; line-height: 1.5; margin: 0; tab-size: 4; }
+  body.no-copy pre, body.no-copy code { -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .preview-box { background: #181818; border: 1px solid #313030; border-radius: 10px; padding: 16px; text-align: center; }
   .preview-box img { max-width: 100%; max-height: 75vh; border-radius: 6px; }
   .preview-box video { width: 100%; max-height: 75vh; border-radius: 6px; background: #000; }
@@ -621,8 +622,13 @@ pub(super) fn render_browse(
 
         let path_nav = render_path_navbar(&base_prefix, &rel_posix, &key_q_only, true);
         let live_script = render_live_sync_script(&state_url, &initial_sig, "file-view");
+        let body_cls = if allow_dl {
+            "file-view"
+        } else {
+            "file-view no-copy"
+        };
         return Html(format!(
-            "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='file-view'>\
+            "<!doctype html><html><head><meta charset='utf-8'><title>{}</title>{STYLE}</head><body class='{body_cls}'>\
              <div class='header'><div><div class='meta header-meta'><span>Carpeta compartida: {}</span>{logout_html}</div></div>{dl_header_html}</div>\
              {path_nav}{content_html}{dl_mobile_html}{live_script}</body></html>",
             html_escape(&fname),
@@ -936,6 +942,25 @@ fn render_live_sync_script(state_url: &str, initial_sig: &str, view_kind: &str) 
              }}, {{ passive: false }});\
            }}\
            bindPathBar();\
+           function isNoCopy(){{ return document.body && document.body.classList.contains('no-copy'); }}\
+           document.addEventListener('copy', (e) => {{ if(isNoCopy()){{ e.preventDefault(); }} }});\
+           document.addEventListener('cut', (e) => {{ if(isNoCopy()){{ e.preventDefault(); }} }});\
+           document.addEventListener('selectstart', (e) => {{\
+             if(isNoCopy() && e.target && e.target.closest && e.target.closest('pre')){{ e.preventDefault(); }}\
+           }});\
+           document.addEventListener('dragstart', (e) => {{\
+             if(isNoCopy() && e.target && e.target.closest && e.target.closest('pre')){{ e.preventDefault(); }}\
+           }});\
+           document.addEventListener('contextmenu', (e) => {{\
+             if(isNoCopy() && e.target && e.target.closest && e.target.closest('pre')){{ e.preventDefault(); }}\
+           }});\
+           document.addEventListener('keydown', (e) => {{\
+             if(!isNoCopy()) return;\
+             if(e.ctrlKey || e.metaKey){{\
+               const k = (e.key || '').toLowerCase();\
+               if(k === 'c' || k === 'x' || k === 'a' || k === 's'){{ e.preventDefault(); }}\
+             }}\
+           }});\
            async function refreshDom(){{\
              const res = await fetch(window.location.href, {{ cache: 'no-store', credentials: 'same-origin' }});\
              if(!res.ok){{ window.location.reload(); return; }}\
@@ -945,10 +970,13 @@ fn render_live_sync_script(state_url: &str, initial_sig: &str, view_kind: &str) 
              const y = window.scrollY;\
              const keepGrid = document.body.classList.contains('grid-view');\
              const keepSel = document.body.classList.contains('select-mode') && !!doc.getElementById('btn-toggle-select');\
+             const nextNoCopy = doc.body.classList.contains('no-copy');\
              doc.body.querySelectorAll('script').forEach(s => s.remove());\
              document.body.innerHTML = doc.body.innerHTML;\
              document.body.classList.toggle('grid-view', keepGrid);\
              document.body.classList.toggle('select-mode', keepSel);\
+             document.body.classList.toggle('no-copy', nextNoCopy);\
+             if(nextNoCopy && window.getSelection){{ try{{ window.getSelection().removeAllRanges(); }}catch(_){{}} }}\
              bindPathBar();\
              if(window.__sharedxaiBind) window.__sharedxaiBind();\
              if(keepSel && window.__sharedxaiSetSelect) window.__sharedxaiSetSelect(true);\

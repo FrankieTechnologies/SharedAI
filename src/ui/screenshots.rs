@@ -398,15 +398,15 @@ fn seed_demo_state(state: &mut AppState) {
 
 /// Codifica un `egui::ColorImage` como PNG RGBA estándar (bloques deflate sin compresión).
 fn save_color_image_png(path: &PathBuf, image: &egui::ColorImage) -> std::io::Result<()> {
-    let width = image.size[0] as u32;
-    let height = image.size[1] as u32;
+    let width = image.resolution()[0] as u32;
+    let height = image.resolution()[1] as u32;
 
     let mut raw = Vec::with_capacity((height as usize) * (1 + (width as usize) * 4));
     for y in 0..height as usize {
         raw.push(0u8); // Filter type: None
         let row_start = y * width as usize;
         for x in 0..width as usize {
-            let c = image.pixels[row_start + x];
+            let c = image.pixels()[row_start + x];
             raw.push(c.r());
             raw.push(c.g());
             raw.push(c.b());
