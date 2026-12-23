@@ -1,18 +1,27 @@
 use super::render_back_header;
-use crate::core::shares::{SharedFolder, USER_ICON_OPTIONS};
+use crate::core::shares::{SharedFolder, USER_COLOR_OPTIONS, USER_ICON_OPTIONS};
 use crate::ui::icons::{
     paint_glyph, paint_two_line_centered, semibold, user_profile_icon, Icon,
 };
 use crate::ui::state::{AppState, ShareRightView};
-use crate::ui::theme::ThemePalette;
+use crate::ui::theme::{parse_hex_rgb, ThemePalette};
 use crate::ui::widgets::{
-    paint_divider, setting_toggle_row, small_accent_btn, small_secondary_btn,
-    styled_singleline_input, truncate_text_to_width,
+    paint_divider, setting_toggle_row, small_accent_btn, small_accent_icon_btn,
+    small_secondary_btn, styled_singleline_input, truncate_text_to_width,
 };
 use egui::{
-    Align, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
-    Vec2,
+    Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
+    StrokeKind, Vec2,
 };
+
+pub(super) fn resolve_user_icon_color(hex: &str, pal: &ThemePalette) -> Color32 {
+    let trimmed = hex.trim();
+    if trimmed.is_empty() {
+        return pal.amber_pause;
+    }
+    let (r, g, b) = parse_hex_rgb(trimmed);
+    Color32::from_rgb(r, g, b)
+}
 
 pub(super) fn render_right_users(
     state: &mut AppState,
@@ -24,7 +33,9 @@ pub(super) fn render_right_users(
 ) {
     let mut create_new_user = false;
     if render_back_header(ui, pal, "Lista de usuarios", |ui| {
-        if share.multi_user && small_accent_btn(ui, pal, "+ Usuario", 82.0, 26.0) {
+        if share.multi_user
+            && small_accent_icon_btn(ui, pal, Icon::Plus, "Usuario", 88.0, 26.0)
+        {
             create_new_user = true;
         }
     }) {
@@ -37,6 +48,8 @@ pub(super) fn render_right_users(
         state.user_label_buf.clear();
         state.user_username_buf.clear();
         state.user_password_buf.clear();
+        state.user_icon_buf = "user".to_string();
+        state.user_color_buf.clear();
         state.user_req_username = false;
         state.user_req_password = true;
         state.user_allow_downloads = share.allow_downloads;
@@ -255,6 +268,7 @@ pub(super) fn render_right_users(
                         ),
                         StrokeKind::Inside,
                     );
+                    let usr_col = resolve_user_icon_color(&prof.icon_color, pal);
                     paint_glyph(
                         ui.painter(),
                         ic_bg.center(),
@@ -263,7 +277,7 @@ pub(super) fn render_right_users(
                         if ic_open || ic_resp.hovered() {
                             pal.accent_on_soft
                         } else {
-                            pal.amber_pause
+                            usr_col
                         },
                     );
 
@@ -550,6 +564,12 @@ pub(super) fn render_right_users(
             state.user_label_buf = p.label.clone();
             state.user_username_buf = p.username.clone();
             state.user_password_buf = p.password.clone();
+            state.user_icon_buf = if p.icon.trim().is_empty() {
+                "user".to_string()
+            } else {
+                p.icon.clone()
+            };
+            state.user_color_buf = p.icon_color.clone();
             state.user_req_username = p.require_username;
             state.user_req_password = p.require_password;
             state.user_allow_downloads = p.allow_downloads;
@@ -759,6 +779,189 @@ pub(super) fn render_right_edit_user(
                 28.0,
                 "Contraseña de acceso",
             );
+
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("ICONO Y COLOR")
+                    .font(semibold(10.5))
+                    .color(pal.on_surface_muted),
+            );
+            ui.add_space(4.0);
+            let preview_col = resolve_user_icon_color(&state.user_color_buf, pal);
+            egui::Frame::new()
+                .fill(pal.surface_elevated)
+                .stroke(Stroke::new(1.0, pal.outline))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+
+                    // Vista previa del icono + nombre
+                    ui.horizontal(|ui| {
+                        let (pv_r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                        let pv_bg = Color32::from_rgba_unmultiplied(
+                            preview_col.r(),
+                            preview_col.g(),
+                            preview_col.b(),
+                            if pal.is_dark { 36 } else { 28 },
+                        );
+                        let pv_border = Color32::from_rgba_unmultiplied(
+                            preview_col.r(),
+                            preview_col.g(),
+                            preview_col.b(),
+                            120,
+                        );
+                        ui.painter().rect(
+                            pv_r,
+                            CornerRadius::same(8),
+                            pv_bg,
+                            Stroke::new(1.0, pv_border),
+                            StrokeKind::Inside,
+                        );
+                        paint_glyph(
+                            ui.painter(),
+                            pv_r.center(),
+                            user_profile_icon(&state.user_icon_buf),
+                            17.0,
+                            preview_col,
+                        );
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            let preview_name = if state.user_label_buf.trim().is_empty() {
+                                "Vista previa"
+                            } else {
+                                state.user_label_buf.trim()
+                            };
+                            ui.label(
+                                RichText::new(preview_name)
+                                    .font(semibold(12.5))
+                                    .color(pal.on_surface),
+                            );
+                            let icon_lbl = USER_ICON_OPTIONS
+                                .iter()
+                                .find(|(id, _)| *id == state.user_icon_buf)
+                                .map(|(_, l)| *l)
+                                .unwrap_or("Usuario");
+                            ui.label(
+                                RichText::new(format!("Icono: {icon_lbl}"))
+                                    .size(10.5)
+                                    .color(pal.on_surface_muted),
+                            );
+                        });
+                    });
+
+                    ui.add_space(8.0);
+                    paint_divider(ui, pal);
+                    ui.add_space(8.0);
+
+                    // Selector de icono (2 filas de 6)
+                    for row in USER_ICON_OPTIONS.chunks(6) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            for (icon_id, label) in row {
+                                let is_sel = state.user_icon_buf == *icon_id
+                                    || (state.user_icon_buf.is_empty() && *icon_id == "user");
+                                let (ir, iresp) =
+                                    ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+                                if iresp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                let bg = if is_sel {
+                                    Color32::from_rgba_unmultiplied(
+                                        preview_col.r(),
+                                        preview_col.g(),
+                                        preview_col.b(),
+                                        if pal.is_dark { 40 } else { 28 },
+                                    )
+                                } else if iresp.hovered() {
+                                    pal.surface_card
+                                } else {
+                                    pal.surface
+                                };
+                                let border = if is_sel {
+                                    Stroke::new(1.0, preview_col)
+                                } else {
+                                    Stroke::new(1.0, pal.outline)
+                                };
+                                ui.painter().rect(
+                                    ir,
+                                    CornerRadius::same(7),
+                                    bg,
+                                    border,
+                                    StrokeKind::Inside,
+                                );
+                                paint_glyph(
+                                    ui.painter(),
+                                    ir.center(),
+                                    user_profile_icon(icon_id),
+                                    15.0,
+                                    if is_sel {
+                                        preview_col
+                                    } else if iresp.hovered() {
+                                        pal.on_surface
+                                    } else {
+                                        pal.on_surface_muted
+                                    },
+                                );
+                                if iresp.on_hover_text(*label).clicked() {
+                                    state.user_icon_buf = (*icon_id).to_string();
+                                }
+                            }
+                        });
+                        ui.add_space(4.0);
+                    }
+
+                    ui.add_space(4.0);
+                    paint_divider(ui, pal);
+                    ui.add_space(8.0);
+
+                    // Selector de color
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let cur_hex = if state.user_color_buf.trim().is_empty() {
+                            "#F59E0B".to_string()
+                        } else {
+                            state.user_color_buf.trim().to_string()
+                        };
+                        for (hex, name) in USER_COLOR_OPTIONS {
+                            let (cr, cg, cb) = parse_hex_rgb(hex);
+                            let swatch = Color32::from_rgb(cr, cg, cb);
+                            let is_sel = cur_hex.eq_ignore_ascii_case(hex);
+                            let (sr, sresp) =
+                                ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                            if sresp.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if is_sel {
+                                ui.painter().circle_stroke(
+                                    sr.center(),
+                                    11.5,
+                                    Stroke::new(1.5, pal.on_surface),
+                                );
+                            } else if sresp.hovered() {
+                                ui.painter().circle_stroke(
+                                    sr.center(),
+                                    11.5,
+                                    Stroke::new(1.0, pal.outline_variant),
+                                );
+                            }
+                            ui.painter().circle_filled(sr.center(), 9.0, swatch);
+                            if is_sel {
+                                paint_glyph(
+                                    ui.painter(),
+                                    sr.center(),
+                                    Icon::Check,
+                                    11.0,
+                                    Color32::WHITE,
+                                );
+                            }
+                            if sresp.on_hover_text(*name).clicked() {
+                                state.user_color_buf = (*hex).to_string();
+                            }
+                        }
+                    });
+                });
 
             ui.add_space(10.0);
             ui.label(

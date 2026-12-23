@@ -86,6 +86,7 @@ pub fn render_main_viewport(
                         TitleBarPill::version(&ver_pill),
                     ],
                     extra_buttons: &extra_btns,
+                    update_button: None,
                     show_maximize: false,
                     show_settings_btn: true,
                     lang: StudioLang::Es,
