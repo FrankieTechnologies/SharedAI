@@ -1,19 +1,19 @@
 use crate::ui::icons::{custom_icon_sidebar_tex, CustomIcon, Icon};
-use crate::ui::settings_modal::render_settings_screenshot_overlay;
+use crate::ui::options::render_settings_screenshot_overlay;
 use crate::ui::state::{AppState, AppTab};
-use crate::ui::tab_gist::render_gist_tab;
-use crate::ui::tab_logs::render_logs_tab;
-use crate::ui::tab_mcp_create::render_mcp_create_tab;
-use crate::ui::tab_mcp_profiles::render_mcp_profiles_tab;
-use crate::ui::tab_shares::render_shares_tab;
-use crate::ui::tab_sync::render_sync_tab;
-use crate::ui::tab_tunnel::render_tunnel_tab;
+use crate::ui::tabs::gist::render_gist_tab;
+use crate::ui::tabs::logs::render_logs_tab;
+use crate::ui::tabs::mcp_create::render_mcp_create_tab;
+use crate::ui::tabs::mcp_profiles::render_mcp_profiles_tab;
+use crate::ui::tabs::shares::render_shares_tab;
+use crate::ui::tabs::sync::render_sync_tab;
+use crate::ui::tabs::tunnel::render_tunnel_tab;
 use crate::ui::theme::sync_ui_visuals;
 use crate::ui::APP_ICONS;
 use egui::{Align, Layout, Margin, Pos2, Rect, Stroke, Vec2};
 use studio_ui::{
-    render_sidebar_overlay, render_titlebar, SidebarConfig, SidebarItem, StudioLang,
-    TitleBarAction, TitleBarConfig, TitleBarExtraBtn, TitleBarLogo, TitleBarPill,
+    render_sidebar_overlay, render_titlebar, render_toast_overlay, SidebarConfig, SidebarItem,
+    StudioLang, TitleBarAction, TitleBarConfig, TitleBarExtraBtn, TitleBarLogo, TitleBarPill,
 };
 
 pub fn render_main_viewport(
@@ -86,7 +86,7 @@ pub fn render_main_viewport(
                         TitleBarPill::version(&ver_pill),
                     ],
                     extra_buttons: &extra_btns,
-                    update_button: None,
+                    update_button: state.updater.titlebar_button(StudioLang::Es),
                     show_maximize: false,
                     show_settings_btn: true,
                     lang: StudioLang::Es,
@@ -100,6 +100,7 @@ pub fn render_main_viewport(
                         state.start_server_and_tunnel(false);
                     }
                 }
+                TitleBarAction::OpenUpdate => state.updater.open_modal(),
                 TitleBarAction::OpenSettings => {
                     state.options_win.open();
                 }
@@ -218,5 +219,6 @@ pub fn render_main_viewport(
             if screenshot_mode && state.options_win.open {
                 render_settings_screenshot_overlay(state, ctx, &pal, body_rect);
             }
+            render_toast_overlay(ctx, &pal, &mut state.toast, body_rect);
         });
 }

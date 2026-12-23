@@ -454,15 +454,14 @@ async fn sync_put_file(
         return (StatusCode::FORBIDDEN, "Ruta oculta para sincronización.").into_response();
     }
 
-    if let Some(parent) = target.parent() {
-        if let Err(e) = tokio::fs::create_dir_all(parent).await {
+    if let Some(parent) = target.parent()
+        && let Err(e) = tokio::fs::create_dir_all(parent).await {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("No se pudo crear carpeta: {e}"),
             )
                 .into_response();
         }
-    }
 
     if let Err(e) = tokio::fs::write(&target, &body).await {
         return (
@@ -603,15 +602,14 @@ async fn sync_rename(
     if !src.exists() {
         return (StatusCode::NOT_FOUND, "Ruta origen no encontrada.").into_response();
     }
-    if let Some(parent) = dst.parent() {
-        if let Err(e) = tokio::fs::create_dir_all(parent).await {
+    if let Some(parent) = dst.parent()
+        && let Err(e) = tokio::fs::create_dir_all(parent).await {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("No se pudo crear carpeta destino: {e}"),
             )
                 .into_response();
         }
-    }
     match tokio::fs::rename(&src, &dst).await {
         Ok(()) => {
             let _ = st.log_tx.send(ServerLogEvent::Request(format!(

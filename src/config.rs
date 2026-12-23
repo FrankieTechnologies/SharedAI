@@ -166,11 +166,10 @@ impl AppConfig {
         use crate::core::tunnel::TunnelProvider;
         let mut out = Vec::with_capacity(TunnelProvider::ALL.len());
         for id in &self.tunnel_provider_order {
-            if let Some(p) = TunnelProvider::from_id(id) {
-                if !out.contains(&p) {
+            if let Some(p) = TunnelProvider::from_id(id)
+                && !out.contains(&p) {
                     out.push(p);
                 }
-            }
         }
         for p in TunnelProvider::ALL {
             if !out.contains(&p) {
@@ -199,6 +198,10 @@ impl AppConfig {
 
     pub fn config_path() -> PathBuf {
         Self::base_dir().join("config.json")
+    }
+
+    pub fn updater_state_path() -> PathBuf {
+        Self::base_dir().join("updater_snooze.json")
     }
 
     pub fn shares_path() -> PathBuf {
@@ -321,8 +324,8 @@ impl AppConfig {
 
     pub fn load() -> Self {
         let path = Self::config_path();
-        if let Ok(raw) = std::fs::read_to_string(&path) {
-            if let Ok(mut cfg) = serde_json::from_str::<Self>(&raw) {
+        if let Ok(raw) = std::fs::read_to_string(&path)
+            && let Ok(mut cfg) = serde_json::from_str::<Self>(&raw) {
                 let mut needs_migrate = false;
                 for tok in [
                     &mut cfg.cf_named_token,
@@ -359,7 +362,6 @@ impl AppConfig {
                 }
                 return cfg;
             }
-        }
         Self::default()
     }
 

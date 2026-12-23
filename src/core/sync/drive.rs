@@ -183,13 +183,11 @@ pub async fn download_and_install_winfsp() -> Result<String, String> {
         let dir = exe.parent()?;
         for name in [format!("winfsp-{WINFSP_VERSION}.msi"), "winfsp.msi".to_string()] {
             let cand = dir.join(name);
-            if cand.is_file() {
-                if let Ok(bytes) = std::fs::read(&cand) {
-                    if sha256_hex(&bytes) == WINFSP_MSI_SHA256 {
+            if cand.is_file()
+                && let Ok(bytes) = std::fs::read(&cand)
+                    && sha256_hex(&bytes) == WINFSP_MSI_SHA256 {
                         return Some(cand);
                     }
-                }
-            }
         }
         None
     });

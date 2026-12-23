@@ -1,5 +1,5 @@
 use crate::ui::icons::{cap_center_offset_y, paint_glyph, Icon};
-use crate::ui::settings_modal::OPTIONS_WIN_TITLE;
+use crate::ui::options::OPTIONS_WIN_TITLE;
 use crate::ui::state::{AppState, AppTab};
 use crate::ui::theme::{apply_egui_visuals, ThemePalette};
 use crate::ui::widgets::{paint_divider, paint_status_badge};
@@ -21,11 +21,10 @@ pub const TRAY_VIEWPORT_ID: &str = "sharedxai_tray_popup_viewport";
 
 pub fn estimate_tray_height(g: &AppState) -> f32 {
     let has_copy_row = g.is_server_running();
-    if let Some((hc, measured)) = g.tray_measured_height {
-        if hc == has_copy_row {
+    if let Some((hc, measured)) = g.tray_measured_height
+        && hc == has_copy_row {
             return measured;
         }
-    }
     if has_copy_row {
         344.0_f32
     } else {
@@ -357,8 +356,8 @@ pub fn render_tray_viewport(
                 }
 
                 // Copiar enlace activo (cuando el servidor está corriendo)
-                if srv_running {
-                    if let Some(ref url) = copy_url {
+                if srv_running
+                    && let Some(ref url) = copy_url {
                         let copy_lbl = if public_url.is_some() {
                             "Copiar enlace público"
                         } else {
@@ -380,7 +379,6 @@ pub fn render_tray_viewport(
                             ctx.request_repaint_of(ViewportId::ROOT);
                         }
                     }
-                }
 
                 paint_divider(ui, &pal);
 

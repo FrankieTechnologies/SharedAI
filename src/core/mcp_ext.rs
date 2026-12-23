@@ -28,7 +28,7 @@ fn search_store() -> &'static Mutex<HashMap<String, SearchSession>> {
 
 fn gen_short_id(prefix: &str) -> String {
     use rand::Rng;
-    let n: u32 = rand::thread_rng().gen();
+    let n: u32 = rand::thread_rng().r#gen();
     format!("{prefix}_{n:08x}")
 }
 
@@ -371,11 +371,10 @@ pub fn tool_interact_with_process(profile: &McpProfile, args: &Value) -> Result<
     let status_str = {
         let mut map = job_store().lock().map_err(|_| "Error interno en jobs.")?;
         if let Some(job) = map.get_mut(job_id) {
-            if job.exit_status.is_none() {
-                if let Ok(Some(st)) = job.child.try_wait() {
+            if job.exit_status.is_none()
+                && let Ok(Some(st)) = job.child.try_wait() {
                     job.exit_status = Some(st.code().unwrap_or(-1));
                 }
-            }
             match job.exit_status {
                 Some(code) => format!("exited({code})"),
                 None => "running".to_string(),
@@ -414,11 +413,10 @@ pub fn tool_job_status(args: &Value) -> Result<String, String> {
     let job = map
         .get_mut(job_id)
         .ok_or_else(|| format!("Job no encontrado: {job_id}"))?;
-    if job.exit_status.is_none() {
-        if let Ok(Some(st)) = job.child.try_wait() {
+    if job.exit_status.is_none()
+        && let Ok(Some(st)) = job.child.try_wait() {
             job.exit_status = Some(st.code().unwrap_or(-1));
         }
-    }
     let status = match job.exit_status {
         Some(code) => format!("exited({code})"),
         None => "running".to_string(),
@@ -460,11 +458,10 @@ pub fn tool_list_jobs() -> Result<String, String> {
     }
     let mut out = Vec::new();
     for (id, job) in map.iter_mut() {
-        if job.exit_status.is_none() {
-            if let Ok(Some(st)) = job.child.try_wait() {
+        if job.exit_status.is_none()
+            && let Ok(Some(st)) = job.child.try_wait() {
                 job.exit_status = Some(st.code().unwrap_or(-1));
             }
-        }
         let status = match job.exit_status {
             Some(c) => format!("exited({c})"),
             None => "running".to_string(),

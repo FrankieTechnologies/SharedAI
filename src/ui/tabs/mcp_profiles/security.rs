@@ -155,11 +155,10 @@ pub(super) fn render_mcp_security(
         });
 
     if mutated {
-        if let Ok(mut guard) = state.mcp_profiles.write() {
-            if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+        if let Ok(mut guard) = state.mcp_profiles.write()
+            && let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
                 *p = next;
             }
-        }
         state.save_mcp_now();
     }
 }

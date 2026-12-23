@@ -321,8 +321,8 @@ pub(super) fn render_right_sync(
     }
 
     if let Some((rel, is_excl)) = toggle_hide {
-        if let Ok(mut guard) = state.shares.write() {
-            if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+        if let Ok(mut guard) = state.shares.write()
+            && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                 let currently_hidden = sh.is_sync_hidden_effective(&rel, is_excl);
                 if currently_hidden {
                     sh.sync_hidden_paths.remove(&rel);
@@ -336,7 +336,6 @@ pub(super) fn render_right_sync(
                     }
                 }
             }
-        }
         state.save_shares_now();
     }
 }
@@ -377,11 +376,10 @@ pub(super) fn render_right_sync_settings(
                         "Activado: los equipos sincronizados pueden crear, editar y borrar archivos. Desactivado: solo lectura.",
                         rw_enabled,
                     ) {
-                        if let Ok(mut guard) = state.shares.write() {
-                            if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                        if let Ok(mut guard) = state.shares.write()
+                            && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                                 sh.sync_read_only = !sh.sync_read_only;
                             }
-                        }
                         state.save_shares_now();
                     }
 
@@ -396,11 +394,10 @@ pub(super) fn render_right_sync_settings(
                         "Además del token de sincronización, exige una contraseña para conectar.",
                         share.sync_require_password,
                     ) {
-                        if let Ok(mut guard) = state.shares.write() {
-                            if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                        if let Ok(mut guard) = state.shares.write()
+                            && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                                 sh.sync_require_password = !sh.sync_require_password;
                             }
-                        }
                         state.save_shares_now();
                     }
 
@@ -417,11 +414,10 @@ pub(super) fn render_right_sync_settings(
                         )
                         .changed()
                         {
-                            if let Ok(mut guard) = state.shares.write() {
-                                if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                            if let Ok(mut guard) = state.shares.write()
+                                && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                                     sh.sync_password = state.share_sync_pw_buf.trim().to_string();
                                 }
-                            }
                             state.save_shares_now();
                         }
                     }

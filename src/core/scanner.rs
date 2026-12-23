@@ -36,20 +36,18 @@ impl ScanRules {
             return true;
         };
         for comp in rel.components() {
-            if let Some(name) = comp.as_os_str().to_str() {
-                if self.ignored_dirs.contains(name) || self.ignored_files.contains(name) {
+            if let Some(name) = comp.as_os_str().to_str()
+                && (self.ignored_dirs.contains(name) || self.ignored_files.contains(name)) {
                     return true;
                 }
-            }
         }
-        if let Some(fname) = path.file_name().and_then(|n| n.to_str()) {
-            if self.ignored_files.contains(fname)
+        if let Some(fname) = path.file_name().and_then(|n| n.to_str())
+            && (self.ignored_files.contains(fname)
                 || self.ignored_dirs.contains(fname)
-                || fname.starts_with(".env.")
+                || fname.starts_with(".env."))
             {
                 return true;
             }
-        }
         false
     }
 
@@ -248,11 +246,10 @@ fn collect_recursive(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        if let Some(m) = matcher {
-            if !m.is_match(&rel) && !m.is_match(fname) {
+        if let Some(m) = matcher
+            && !m.is_match(&rel) && !m.is_match(fname) {
                 continue;
             }
-        }
         let Ok(bytes) = fs::read(&fpath) else {
             continue;
         };

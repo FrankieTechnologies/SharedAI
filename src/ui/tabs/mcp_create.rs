@@ -2,14 +2,14 @@ use crate::core::mcp::{generate_mcp_token, generate_uuid_v4, McpProfile};
 use crate::core::tunnel::TunnelProvider;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::AppState;
-use crate::ui::tab_tunnel::{
+use crate::ui::tabs::tunnel::{
     provider_needs_token_setup, render_cf_worker_selector, render_provider_list,
     render_provider_status_card, render_provider_token_section,
 };
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
     info_link_panel_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
-    small_accent_btn, small_secondary_btn, small_secondary_icon_btn, styled_singleline_input,
+    small_accent_icon_btn, small_secondary_btn, small_secondary_icon_btn, styled_singleline_input,
     token_copy_tile_w, truncate_text_to_width, McpLinkTileAction, TokenTileAction,
 };
 use egui::{
@@ -119,7 +119,7 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
             );
 
             ui.add_space(10.0);
-            if small_accent_btn(ui, pal, "+ Añadir MCP", inner_w, 30.0) {
+            if small_accent_icon_btn(ui, pal, Icon::Plus, "Añadir MCP", inner_w, 30.0) {
                 match state.create_mcp_profile_from_form() {
                     Ok(_) => {
                         state.status_error = None;
@@ -372,11 +372,10 @@ fn render_active_mcp_body(
                     if has_folder
                         && folder_icon_btn(ui, pal, Icon::Trash, "Quitar carpeta", true)
                     {
-                        if let Ok(mut guard) = state.mcp_profiles.write() {
-                            if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+                        if let Ok(mut guard) = state.mcp_profiles.write()
+                            && let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
                                 p.project_dir = None;
                             }
-                        }
                         state.save_mcp_now();
                     }
                     if has_folder {
@@ -387,16 +386,14 @@ fn render_active_mcp_body(
                     } else {
                         "Añadir carpeta"
                     };
-                    if folder_icon_btn(ui, pal, Icon::FolderPen, tip, false) {
-                        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                            if let Ok(mut guard) = state.mcp_profiles.write() {
-                                if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+                    if folder_icon_btn(ui, pal, Icon::FolderPen, tip, false)
+                        && let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                            if let Ok(mut guard) = state.mcp_profiles.write()
+                                && let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
                                     p.project_dir = Some(dir);
                                 }
-                            }
                             state.save_mcp_now();
                         }
-                    }
                 });
             });
             ui.add_space(3.0);
@@ -601,11 +598,10 @@ fn render_create_mcp_body(
             },
             if has_folder { half } else { w },
             28.0,
-        ) {
-            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+        )
+            && let Some(dir) = rfd::FileDialog::new().pick_folder() {
                 state.mcp_folder_buf = dir.display().to_string();
             }
-        }
         if has_folder {
             ui.add_space(6.0);
             if small_secondary_btn(ui, pal, "Quitar", (w - half - 6.0).max(60.0), 28.0) {
@@ -614,12 +610,11 @@ fn render_create_mcp_body(
         }
     });
 
-    if let Some(ref msg) = state.mcp_create_status {
-        if msg.starts_with("Error:") {
+    if let Some(ref msg) = state.mcp_create_status
+        && msg.starts_with("Error:") {
             ui.add_space(6.0);
             ui.label(RichText::new(msg).size(11.5).color(pal.red_disconnect));
         }
-    }
     if let Some(ref err) = state.status_error {
         ui.add_space(6.0);
         ui.label(RichText::new(err).size(11.5).color(pal.red_disconnect));

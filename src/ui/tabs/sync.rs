@@ -7,8 +7,8 @@ use crate::ui::state::{AppState, SyncRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
     action_nav_card, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
-    small_accent_btn, small_secondary_btn, styled_password_input, styled_singleline_input,
-    toggle_switch, truncate_text_to_width,
+    small_accent_btn, small_accent_icon_btn, small_secondary_btn, styled_password_input,
+    styled_singleline_input, toggle_switch, truncate_text_to_width,
 };
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
@@ -117,7 +117,7 @@ fn render_sync_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette)
                 .color(pal.on_surface),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if small_accent_btn(ui, pal, "+ Agregar", 84.0, 26.0) {
+            if small_accent_icon_btn(ui, pal, Icon::Plus, "Agregar", 88.0, 26.0) {
                 state.sync_right_view = SyncRightView::Add;
                 state.sync_add_error = None;
             }
@@ -168,7 +168,14 @@ fn render_sync_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette)
                         .color(pal.on_surface_muted),
                     );
                     ui.add_space(14.0);
-                    if small_accent_btn(ui, pal, "+ Agregar sincronización", 176.0, 32.0) {
+                    if small_accent_icon_btn(
+                        ui,
+                        pal,
+                        Icon::Plus,
+                        "Agregar sincronización",
+                        184.0,
+                        32.0,
+                    ) {
                         state.sync_right_view = SyncRightView::Add;
                         state.sync_add_error = None;
                     }
@@ -534,11 +541,10 @@ fn render_sync_add_form(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
     }
 
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-        if primary_cta_btn(ui, pal, Icon::RefreshCw, "Sincronizar", true) {
-            if let Err(e) = state.add_sync_mount_from_form() {
+        if primary_cta_btn(ui, pal, Icon::RefreshCw, "Sincronizar", true)
+            && let Err(e) = state.add_sync_mount_from_form() {
                 state.sync_add_error = Some(e);
             }
-        }
     });
 }
 
@@ -742,11 +748,10 @@ fn render_drive_letter_select(
             is_open = false;
         } else if !just_toggled && is_open && ui.input(|i| i.pointer.any_pressed()) {
             let pointer_pos = ui.input(|i| i.pointer.interact_pos());
-            if let Some(p) = pointer_pos {
-                if !area_resp.response.rect.contains(p) && !trigger_rect.contains(p) {
+            if let Some(p) = pointer_pos
+                && !area_resp.response.rect.contains(p) && !trigger_rect.contains(p) {
                     is_open = false;
                 }
-            }
         }
     }
 
@@ -1394,11 +1399,10 @@ fn render_sync_history(
         return;
     }
     if clear_hist {
-        if let Ok(mut g) = state.sync_mounts.write() {
-            if let Some(m) = g.iter_mut().find(|x| x.id == mount.id) {
+        if let Ok(mut g) = state.sync_mounts.write()
+            && let Some(m) = g.iter_mut().find(|x| x.id == mount.id) {
                 m.transfers.clear();
             }
-        }
         return;
     }
 

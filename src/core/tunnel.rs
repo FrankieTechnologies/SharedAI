@@ -443,16 +443,14 @@ pub fn spawn_tunnel(
             let mut lines = BufReader::new(stdout).lines();
             let mut found = false;
             while let Ok(Some(line)) = lines.next_line().await {
-                if !found {
-                    if let Some(ref r) = re_out {
-                        if let Some(m) = r.find(&line) {
+                if !found
+                    && let Some(ref r) = re_out
+                        && let Some(m) = r.find(&line) {
                             found = true;
                             let _ = tx.send(TunnelEvent::PublicUrl(
                                 m.as_str().trim_end_matches('/').to_string(),
                             ));
                         }
-                    }
-                }
                 let _ = tx.send(TunnelEvent::Log(line));
             }
         });
@@ -465,16 +463,14 @@ pub fn spawn_tunnel(
             let mut lines = BufReader::new(stderr).lines();
             let mut found = false;
             while let Ok(Some(line)) = lines.next_line().await {
-                if !found {
-                    if let Some(ref r) = re_err {
-                        if let Some(m) = r.find(&line) {
+                if !found
+                    && let Some(ref r) = re_err
+                        && let Some(m) = r.find(&line) {
                             found = true;
                             let _ = tx.send(TunnelEvent::PublicUrl(
                                 m.as_str().trim_end_matches('/').to_string(),
                             ));
                         }
-                    }
-                }
                 let _ = tx.send(TunnelEvent::Log(line));
             }
             let _ = tx.send(TunnelEvent::Exited(format!(

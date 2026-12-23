@@ -163,24 +163,20 @@ fn decode_cred_cookie(raw: &str) -> Option<CookieCreds> {
                     mode = d.into_owned();
                 }
             } else if let Some(v) = part.strip_prefix("id=") {
-                if let Ok(d) = urlencoding::decode(v) {
-                    if !d.is_empty() {
+                if let Ok(d) = urlencoding::decode(v)
+                    && !d.is_empty() {
                         profile_id = Some(d.into_owned());
                     }
-                }
             } else if let Some(v) = part.strip_prefix("u=") {
-                if let Ok(d) = urlencoding::decode(v) {
-                    if !d.is_empty() {
+                if let Ok(d) = urlencoding::decode(v)
+                    && !d.is_empty() {
                         username = Some(d.into_owned());
                     }
-                }
-            } else if let Some(v) = part.strip_prefix("p=") {
-                if let Ok(d) = urlencoding::decode(v) {
-                    if !d.is_empty() {
+            } else if let Some(v) = part.strip_prefix("p=")
+                && let Ok(d) = urlencoding::decode(v)
+                    && !d.is_empty() {
                         password = Some(d.into_owned());
                     }
-                }
-            }
         }
         if !mode.is_empty() || profile_id.is_some() || password.is_some() || username.is_some() {
             return Some(CookieCreds {
@@ -238,11 +234,10 @@ fn extract_creds_from_request(
     if let Some(cookie_hdr) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
         for part in cookie_hdr.split(';') {
             let trimmed = part.trim();
-            if let Some(val) = trimmed.strip_prefix(&format!("{cname}=")) {
-                if let Some(c) = decode_cred_cookie(val) {
+            if let Some(val) = trimmed.strip_prefix(&format!("{cname}="))
+                && let Some(c) = decode_cred_cookie(val) {
                     return Some(c);
                 }
-            }
         }
     }
     None

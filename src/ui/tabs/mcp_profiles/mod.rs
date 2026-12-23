@@ -7,7 +7,7 @@ use crate::core::mcp::McpProfile;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::{AppState, AppTab, McpRightView};
 use crate::ui::theme::ThemePalette;
-use crate::ui::widgets::{small_accent_btn, toggle_switch, truncate_text_to_width};
+use crate::ui::widgets::{small_accent_icon_btn, toggle_switch, truncate_text_to_width};
 use egui::{
     Align, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
     Vec2,
@@ -74,7 +74,7 @@ fn render_mcp_list_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
                 .color(pal.on_surface),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if small_accent_btn(ui, pal, "+ Nuevo", 76.0, 26.0) {
+            if small_accent_icon_btn(ui, pal, Icon::Plus, "Nuevo", 80.0, 26.0) {
                 state.active_tab = AppTab::McpCreate;
             }
         });
@@ -157,11 +157,10 @@ fn render_mcp_list_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
         });
 
     if let Some((id, next_active)) = toggle_req {
-        if let Ok(mut guard) = state.mcp_profiles.write() {
-            if let Some(p) = guard.iter_mut().find(|x| x.id == id) {
+        if let Ok(mut guard) = state.mcp_profiles.write()
+            && let Some(p) = guard.iter_mut().find(|x| x.id == id) {
                 p.active = next_active;
             }
-        }
         state.save_mcp_now();
         return;
     }
@@ -169,14 +168,13 @@ fn render_mcp_list_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
         state.remove_mcp_profile(&id);
         return;
     }
-    if let Some(id) = select_req {
-        if state.selected_mcp_id.as_deref() != Some(id.as_str()) {
+    if let Some(id) = select_req
+        && state.selected_mcp_id.as_deref() != Some(id.as_str()) {
             state.selected_mcp_id = Some(id);
             state.mcp_right_view = McpRightView::Overview;
             state.renaming_mcp_id = None;
             state.mcp_expose_menu_open = false;
         }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]

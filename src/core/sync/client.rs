@@ -141,8 +141,8 @@ impl SyncClientManager {
     }
 
     pub fn stop_mount(&self, mount_id: &str) {
-        if let Ok(mut w) = self.workers.lock() {
-            if let Some(mut worker) = w.remove(mount_id) {
+        if let Ok(mut w) = self.workers.lock()
+            && let Some(mut worker) = w.remove(mount_id) {
                 if let Some(tx) = worker.stop_tx.take() {
                     let _ = tx.send(());
                 }
@@ -152,15 +152,13 @@ impl SyncClientManager {
                     let _ = unmount_virtual_drive(letter);
                 }
             }
-        }
     }
 
     pub fn update_drive_label(&self, mount_id: &str, new_name: &str) {
-        if let Ok(w) = self.workers.lock() {
-            if let Some(worker) = w.get(mount_id) {
+        if let Ok(w) = self.workers.lock()
+            && let Some(worker) = w.get(mount_id) {
                 worker.vfs_state.set_display_name(new_name);
             }
-        }
         let letter = self
             .mounts
             .read()
@@ -173,11 +171,10 @@ impl SyncClientManager {
 
     /// Libera inmediatamente todos los archivos del caché temporal (sin tocar los fijados en offline).
     pub fn clear_temp_cache(&self, mount_id: &str) -> usize {
-        if let Ok(w) = self.workers.lock() {
-            if let Some(worker) = w.get(mount_id) {
+        if let Ok(w) = self.workers.lock()
+            && let Some(worker) = w.get(mount_id) {
                 return worker.vfs_state.clear_temp_cache();
             }
-        }
         // Si el mount está pausado, limpiar archivos no fijados directamente en disco
         let snapshot = self
             .mounts
@@ -194,22 +191,20 @@ impl SyncClientManager {
             .collect();
         let mut freed = 0usize;
         clear_unpinned_recursive(&entry.cache_dir, &entry.cache_dir, &pinned, &mut freed);
-        if let Ok(mut g) = self.mounts.write() {
-            if let Some(m) = g.iter_mut().find(|x| x.id == mount_id) {
+        if let Ok(mut g) = self.mounts.write()
+            && let Some(m) = g.iter_mut().find(|x| x.id == mount_id) {
                 let (cnt, bytes) = count_disk_cache(&entry.cache_dir);
                 m.file_count = cnt;
                 m.cache_bytes = bytes;
             }
-        }
         freed
     }
 
     pub fn stop_all(&self) {
-        if let Ok(mut g) = self.cmd_stop_tx.lock() {
-            if let Some(tx) = g.take() {
+        if let Ok(mut g) = self.cmd_stop_tx.lock()
+            && let Some(tx) = g.take() {
                 let _ = tx.send(());
             }
-        }
         let ids: Vec<String> = self
             .workers
             .lock()
@@ -250,11 +245,10 @@ fn normalize_remote_base(url: &str) -> String {
 }
 
 fn set_mount_status(mounts: &SyncMountRegistry, id: &str, status: SyncStatus) {
-    if let Ok(mut g) = mounts.write() {
-        if let Some(m) = g.iter_mut().find(|x| x.id == id) {
+    if let Ok(mut g) = mounts.write()
+        && let Some(m) = g.iter_mut().find(|x| x.id == id) {
             m.status = Some(status);
         }
-    }
 }
 
 /// Polls `AppConfig::sync_cmd_dir()` for `--sync-pin` / `--sync-unpin` CLI commands from Explorer context menu.
@@ -266,8 +260,8 @@ async fn run_cli_command_poller(
 ) {
     let cmd_dir = AppConfig::sync_cmd_dir();
     loop {
-        if cmd_dir.exists() {
-            if let Ok(rd) = fs::read_dir(&cmd_dir) {
+        if cmd_dir.exists()
+            && let Ok(rd) = fs::read_dir(&cmd_dir) {
                 for entry in rd.flatten() {
                     let p = entry.path();
                     if p.extension().and_then(|s| s.to_str()) != Some("json") {
@@ -283,7 +277,6 @@ async fn run_cli_command_poller(
                     }
                 }
             }
-        }
 
         if tokio::select! {
             _ = &mut stop_rx => true,
@@ -516,12 +509,11 @@ async fn run_sync_loop(
         }
 
         let now_str = Local::now().format("%H:%M:%S").to_string();
-        if let Ok(mut g) = mounts.write() {
-            if let Some(m) = g.iter_mut().find(|x| x.id == mount_id) {
+        if let Ok(mut g) = mounts.write()
+            && let Some(m) = g.iter_mut().find(|x| x.id == mount_id) {
                 m.last_sync = Some(now_str);
                 m.status = Some(SyncStatus::Synced);
             }
-        }
 
         first_pass = false;
         tick_count = tick_count.wrapping_add(1);

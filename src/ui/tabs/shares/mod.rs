@@ -7,7 +7,7 @@ use crate::core::shares::SharedFolder;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::{AppState, ShareRightView};
 use crate::ui::theme::ThemePalette;
-use crate::ui::widgets::{small_accent_btn, toggle_switch, truncate_text_to_width};
+use crate::ui::widgets::{small_accent_icon_btn, toggle_switch, truncate_text_to_width};
 use egui::{
     Align, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
     Vec2,
@@ -74,14 +74,13 @@ fn render_shares_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                 .color(pal.on_surface),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if small_accent_btn(ui, pal, "+ Carpeta", 84.0, 26.0) {
-                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+            if small_accent_icon_btn(ui, pal, Icon::Plus, "Carpeta", 88.0, 26.0)
+                && let Some(dir) = rfd::FileDialog::new().pick_folder() {
                     let allow_dl = state.config.allow_downloads;
                     if state.add_share(dir, "", "", allow_dl).is_ok() {
                         state.share_right_view = ShareRightView::Overview;
                     }
                 }
-            }
         });
     });
     ui.add_space(8.0);
@@ -170,8 +169,8 @@ fn render_shares_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
         state.share_right_view = ShareRightView::Overview;
         return;
     }
-    if let Some(id) = select_req {
-        if state.selected_share_id.as_deref() != Some(id.as_str()) {
+    if let Some(id) = select_req
+        && state.selected_share_id.as_deref() != Some(id.as_str()) {
             state.selected_share_id = Some(id);
             state.selected_profile_id = None;
             state.share_right_view = ShareRightView::Overview;
@@ -179,7 +178,6 @@ fn render_shares_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
             state.renaming_share_id = None;
             state.refresh_selected_tree();
         }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]

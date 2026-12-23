@@ -25,7 +25,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use studio_ui::platform::{is_windows_autostart_enabled, set_windows_autostart};
-use studio_ui::{OptionsWindowState, SidebarState};
+use studio_ui::{
+    AppUpdater, OptionsWindowState, SidebarState, ToastState, UpdateChannel, UpdaterConfig,
+};
 use tokio::sync::mpsc;
 
 pub const AUTOSTART_REG_NAME: &str = "SharedxAI";
@@ -186,6 +188,8 @@ pub struct AppState {
     pub user_label_buf: String,
     pub user_username_buf: String,
     pub user_password_buf: String,
+    pub user_icon_buf: String,
+    pub user_color_buf: String,
     pub user_req_username: bool,
     pub user_req_password: bool,
     pub user_allow_downloads: bool,
@@ -311,6 +315,8 @@ pub struct AppState {
     pub pending_theme_mode: Option<String>,
     pub last_visuals_pal: Option<ThemePalette>,
     pub last_dwm_key: Option<(bool, egui::Color32, egui::Color32)>,
+    pub updater: AppUpdater,
+    pub toast: ToastState,
 }
 
 impl AppState {
@@ -382,6 +388,15 @@ impl AppState {
         let exclusions_buf =
             Self::format_exclusions_buf(&config.ignored_dirs, &config.ignored_files);
         let max_kb_buf = (config.max_file_bytes / 1024).to_string();
+        let updater = AppUpdater::new(UpdaterConfig {
+            owner: "FrankieTechnologies".to_string(),
+            repo: "SharedAI".to_string(),
+            current_version: env!("CARGO_PKG_VERSION").to_string(),
+            channel: UpdateChannel::Stable,
+            snooze_hours: 24,
+            show_modal_on_startup: true,
+            state_file_path: AppConfig::updater_state_path(),
+        });
 
         let mut state = Self {
             rt,
@@ -426,6 +441,8 @@ impl AppState {
             user_label_buf: String::new(),
             user_username_buf: String::new(),
             user_password_buf: String::new(),
+            user_icon_buf: "user".to_string(),
+            user_color_buf: String::new(),
             user_req_username: false,
             user_req_password: true,
             user_allow_downloads: true,
@@ -533,6 +550,8 @@ impl AppState {
             pending_theme_mode: None,
             last_visuals_pal: None,
             last_dwm_key: None,
+            updater,
+            toast: ToastState::default(),
         };
 
         if state.selected_share_id.is_some() {
@@ -930,6 +949,12 @@ impl AppState {
         };
         let uname = self.user_username_buf.trim().to_string();
         let pw = self.user_password_buf.trim().to_string();
+        let icon = if self.user_icon_buf.trim().is_empty() {
+            "user".to_string()
+        } else {
+            self.user_icon_buf.trim().to_string()
+        };
+        let icon_color = self.user_color_buf.trim().to_string();
         let req_u = self.user_req_username;
         let req_p = self.user_req_password;
         let allow_dl = self.user_allow_downloads;
@@ -944,6 +969,8 @@ impl AppState {
                         prof.label = lbl;
                         prof.username = uname;
                         prof.password = pw;
+                        prof.icon = icon;
+                        prof.icon_color = icon_color;
                         prof.require_username = req_u;
                         prof.require_password = req_p;
                         prof.allow_downloads = allow_dl;
@@ -956,7 +983,8 @@ impl AppState {
                         label: lbl,
                         username: uname,
                         password: pw,
-                        icon: "user".to_string(),
+                        icon,
+                        icon_color,
                         require_username: req_u,
                         require_password: req_p,
                         allow_downloads: allow_dl,
@@ -1024,11 +1052,10 @@ impl AppState {
                     })
                 };
                 if let Some(sid) = existing_id {
-                    if let Ok(mut guard) = self.shares.write() {
-                        if let Some(sh) = guard.iter_mut().find(|s| s.id == sid) {
+                    if let Ok(mut guard) = self.shares.write()
+                        && let Some(sh) = guard.iter_mut().find(|s| s.id == sid) {
                             sh.active = true;
                         }
-                    }
                     self.selected_share_id = Some(sid);
                     self.draft_share_dirs.clear();
                     self.tunnel_new_share_mode = false;
@@ -1046,11 +1073,10 @@ impl AppState {
         } else if self.active_shares_count() == 0 && self.active_mcp_count() == 0 {
             if self.active_tab == AppTab::McpProfiles || self.active_tab == AppTab::McpCreate {
                 if let Some(ref mid) = self.selected_mcp_id.clone() {
-                    if let Ok(mut guard) = self.mcp_profiles.write() {
-                        if let Some(p) = guard.iter_mut().find(|m| m.id == *mid) {
+                    if let Ok(mut guard) = self.mcp_profiles.write()
+                        && let Some(p) = guard.iter_mut().find(|m| m.id == *mid) {
                             p.active = true;
                         }
-                    }
                     self.save_mcp_now();
                 }
             } else {
@@ -1064,11 +1090,10 @@ impl AppState {
                             .map(|s| s.id.clone())
                     });
                     if let Some(sid) = existing_id {
-                        if let Ok(mut guard) = self.shares.write() {
-                            if let Some(sh) = guard.iter_mut().find(|s| s.id == sid) {
+                        if let Ok(mut guard) = self.shares.write()
+                            && let Some(sh) = guard.iter_mut().find(|s| s.id == sid) {
                                 sh.active = true;
                             }
-                        }
                         self.selected_share_id = Some(sid);
                         self.save_shares_now();
                         self.refresh_selected_tree();
@@ -1077,11 +1102,10 @@ impl AppState {
                         return;
                     }
                 } else if let Some(ref sid) = self.selected_share_id.clone() {
-                    if let Ok(mut guard) = self.shares.write() {
-                        if let Some(sh) = guard.iter_mut().find(|s| s.id == *sid) {
+                    if let Ok(mut guard) = self.shares.write()
+                        && let Some(sh) = guard.iter_mut().find(|s| s.id == *sid) {
                             sh.active = true;
                         }
-                    }
                     self.save_shares_now();
                 } else {
                     self.status_error =
@@ -1784,8 +1808,8 @@ impl AppState {
     }
 
     pub fn set_sync_mount_active(&mut self, id: &str, active: bool) {
-        if let Ok(mut guard) = self.sync_mounts.write() {
-            if let Some(m) = guard.iter_mut().find(|x| x.id == id) {
+        if let Ok(mut guard) = self.sync_mounts.write()
+            && let Some(m) = guard.iter_mut().find(|x| x.id == id) {
                 m.active = active;
                 if !active {
                     m.status = Some(SyncStatus::Paused);
@@ -1793,7 +1817,6 @@ impl AppState {
                     m.status = Some(SyncStatus::Connecting);
                 }
             }
-        }
         self.save_sync_mounts_now();
         if active {
             self.sync_client_mgr.start_mount(id);
@@ -1807,11 +1830,10 @@ impl AppState {
         if trimmed.is_empty() {
             return;
         }
-        if let Ok(mut guard) = self.sync_mounts.write() {
-            if let Some(m) = guard.iter_mut().find(|x| x.id == id) {
+        if let Ok(mut guard) = self.sync_mounts.write()
+            && let Some(m) = guard.iter_mut().find(|x| x.id == id) {
                 m.display_name = trimmed.to_string();
             }
-        }
         self.save_sync_mounts_now();
         self.sync_client_mgr.update_drive_label(id, trimmed);
     }
@@ -1835,8 +1857,8 @@ impl AppState {
         self.sync_client_mgr.stop_mount(id);
         let _ = std::fs::create_dir_all(&new_dir);
 
-        if let Ok(mut guard) = self.sync_mounts.write() {
-            if let Some(m) = guard.iter_mut().find(|x| x.id == id) {
+        if let Ok(mut guard) = self.sync_mounts.write()
+            && let Some(m) = guard.iter_mut().find(|x| x.id == id) {
                 m.cache_dir = new_dir.clone();
                 m.file_count = 0;
                 m.cache_bytes = 0;
@@ -1847,7 +1869,6 @@ impl AppState {
                     SyncStatus::Paused
                 });
             }
-        }
         self.save_sync_mounts_now();
         if was_active {
             self.sync_client_mgr.start_mount(id);
@@ -1864,12 +1885,11 @@ impl AppState {
         cache_max_mb: Option<u64>,
         cache_ttl_hours: Option<u64>,
     ) {
-        if let Ok(mut guard) = self.sync_mounts.write() {
-            if let Some(m) = guard.iter_mut().find(|x| x.id == id) {
+        if let Ok(mut guard) = self.sync_mounts.write()
+            && let Some(m) = guard.iter_mut().find(|x| x.id == id) {
                 m.cache_max_mb = cache_max_mb;
                 m.cache_ttl_hours = cache_ttl_hours;
             }
-        }
         self.save_sync_mounts_now();
     }
 
@@ -1908,11 +1928,10 @@ impl AppState {
 
     pub fn regenerate_share_sync_token(&mut self, share_id: &str) {
         let new_tok = generate_sync_token();
-        if let Ok(mut guard) = self.shares.write() {
-            if let Some(sh) = guard.iter_mut().find(|s| s.id == share_id) {
+        if let Ok(mut guard) = self.shares.write()
+            && let Some(sh) = guard.iter_mut().find(|s| s.id == share_id) {
                 sh.sync_token = new_tok;
             }
-        }
         self.sync_server_runtime.clear_clients_for_share(share_id);
         self.save_shares_now();
         self.push_log(

@@ -277,13 +277,11 @@ pub(super) async fn oauth_authorize_post(
         .into_response();
     };
 
-    if let Ok(clients) = st.runtime.clients.read() {
-        if let Some(c) = clients.get(&form.client_id) {
-            if !c.redirect_uris.is_empty() && !c.redirect_uris.contains(&form.redirect_uri) {
+    if let Ok(clients) = st.runtime.clients.read()
+        && let Some(c) = clients.get(&form.client_id)
+            && !c.redirect_uris.is_empty() && !c.redirect_uris.contains(&form.redirect_uri) {
                 return (StatusCode::BAD_REQUEST, "redirect_uri no registrada.").into_response();
             }
-        }
-    }
 
     let code = format!("mcpa_{}", generate_mcp_token());
     if let Ok(mut codes) = st.runtime.codes.write() {

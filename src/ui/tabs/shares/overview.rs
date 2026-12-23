@@ -381,11 +381,10 @@ pub(super) fn render_right_overview(
         state.expose_provider_menu_open = !state.expose_provider_menu_open;
     }
 
-    if state.expose_provider_menu_open {
-        if let Some(anchor_r) = expose_btn_rect {
+    if state.expose_provider_menu_open
+        && let Some(anchor_r) = expose_btn_rect {
             render_expose_provider_popover(state, ui, pal, anchor_r, expose_btn_clicked);
         }
-    }
 }
 
 fn render_expose_provider_popover(
@@ -597,11 +596,10 @@ pub(super) fn render_right_settings(
                 "Activa este shared y levanta el túnel automáticamente al abrir la app usando el último proveedor estable.",
                 share.auto_start,
             ) {
-                if let Ok(mut guard) = state.shares.write() {
-                    if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                if let Ok(mut guard) = state.shares.write()
+                    && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                         sh.auto_start = !sh.auto_start;
                     }
-                }
                 state.save_shares_now();
             }
             ui.add_space(8.0);
@@ -614,11 +612,10 @@ pub(super) fn render_right_settings(
                 "Habilita o bloquea descargas por defecto en tiempo real.",
                 share.allow_downloads,
             ) {
-                if let Ok(mut guard) = state.shares.write() {
-                    if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                if let Ok(mut guard) = state.shares.write()
+                    && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                         sh.allow_downloads = !sh.allow_downloads;
                     }
-                }
                 state.save_shares_now();
             }
             ui.add_space(8.0);
@@ -631,11 +628,10 @@ pub(super) fn render_right_settings(
                 "Permite crear usuarios adicionales aparte de Global.",
                 share.multi_user,
             ) {
-                if let Ok(mut guard) = state.shares.write() {
-                    if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                if let Ok(mut guard) = state.shares.write()
+                    && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                         sh.multi_user = !sh.multi_user;
                     }
-                }
                 state.save_shares_now();
             }
             if share.multi_user {
@@ -649,11 +645,10 @@ pub(super) fn render_right_settings(
                     "Muestra los nombres visibles al pulsar 'Cambiar de usuario' en la web.",
                     share.show_user_list,
                 ) {
-                    if let Ok(mut guard) = state.shares.write() {
-                        if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                    if let Ok(mut guard) = state.shares.write()
+                        && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                             sh.show_user_list = !sh.show_user_list;
                         }
-                    }
                     state.save_shares_now();
                 }
             }
@@ -667,14 +662,13 @@ pub(super) fn render_right_settings(
                 "Permite sincronizar esta carpeta directamente como disco virtual en otras computadoras.",
                 share.sync_enabled,
             ) {
-                if let Ok(mut guard) = state.shares.write() {
-                    if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                if let Ok(mut guard) = state.shares.write()
+                    && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                         sh.sync_enabled = !sh.sync_enabled;
                         if sh.sync_enabled && sh.sync_token.trim().is_empty() {
                             sh.sync_token = generate_sync_token();
                         }
                     }
-                }
                 state.save_shares_now();
             }
         });

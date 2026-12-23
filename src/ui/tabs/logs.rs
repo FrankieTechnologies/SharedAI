@@ -59,11 +59,10 @@ pub fn render_logs_tab(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalet
     };
 
     // Si el filtro activo ya no está en la lista de activos, limpiar filtro
-    if let Some(ref current) = state.log_entity_filter {
-        if !active_entities.iter().any(|(n, _)| n == current) {
+    if let Some(ref current) = state.log_entity_filter
+        && !active_entities.iter().any(|(n, _)| n == current) {
             state.log_entity_filter = None;
         }
-    }
 
     let mut dropdown_rect = Rect::NOTHING;
 
@@ -342,13 +341,11 @@ pub fn render_logs_tab(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalet
         if let Some(sel) = pick_action {
             state.log_entity_filter = sel;
             state.log_picker_open = false;
-        } else if ui.input(|i| i.pointer.any_pressed()) {
-            if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
-                if !area_resp.response.rect.contains(pos) && !dropdown_rect.contains(pos) {
+        } else if ui.input(|i| i.pointer.any_pressed())
+            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+                && !area_resp.response.rect.contains(pos) && !dropdown_rect.contains(pos) {
                     state.log_picker_open = false;
                 }
-            }
-        }
     }
 
     ui.add_space(10.0);
@@ -375,11 +372,10 @@ pub fn render_logs_tab(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalet
                         if !cat_ok {
                             continue;
                         }
-                        if let Some(ref name) = state.log_entity_filter {
-                            if !matches_entity(entry, state.log_category, name) {
+                        if let Some(ref name) = state.log_entity_filter
+                            && !matches_entity(entry, state.log_category, name) {
                                 continue;
                             }
-                        }
                         shown += 1;
                         let (tag, col) = if mcp_entry {
                             ("[MCP]   ", pal.accent_on_soft)

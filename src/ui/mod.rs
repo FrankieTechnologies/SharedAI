@@ -1,24 +1,16 @@
 pub mod icons;
+pub mod options;
 pub mod screenshots;
-pub mod settings_modal;
 pub mod shell;
 pub mod state;
-pub mod tab_gist;
-pub mod tab_logs;
-pub mod tab_mcp_create;
-pub mod tab_mcp_profiles;
-pub mod tab_shares;
-pub mod tab_sync;
-pub mod tab_tunnel;
+pub mod tabs;
 pub mod theme;
 pub mod tray;
 pub mod widgets;
 
 use crate::ui::icons::setup_fonts;
+use crate::ui::options::{render_options_viewport, OPTIONS_VIEWPORT_ID, OPTIONS_WIN_TITLE};
 use crate::ui::screenshots::ScreenshotRunner;
-use crate::ui::settings_modal::{
-    render_options_viewport, OPTIONS_VIEWPORT_ID, OPTIONS_WIN_TITLE,
-};
 use crate::ui::shell::render_main_viewport;
 use crate::ui::state::{AppState, AppTab};
 use crate::ui::theme::{apply_egui_visuals, sync_ui_visuals};
@@ -29,10 +21,13 @@ use eframe::egui;
 use egui::{Pos2, ViewportBuilder, ViewportCommand, ViewportId};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use studio_ui::{apply_win32_dwm_to_title, studio_viewport_builder_with_placement};
 use studio_ui::platform::{
     configure_tray_popup_win32, current_tray_input_mask_win32, hide_tray_popup_win32,
     restore_main_window_win32, show_tray_popup_at_win32,
+};
+use studio_ui::{
+    apply_win32_dwm_to_title, studio_viewport_builder_with_placement, StudioLang, ToastKind,
+    UpdatePollNotice,
 };
 
 include!(concat!(env!("OUT_DIR"), "/studio_icons.rs"));
@@ -219,6 +214,9 @@ pub fn run_app(
             egui_extras::install_image_loaders(&cc.egui_ctx);
             setup_fonts(&cc.egui_ctx);
             let mut state = AppState::new(rt, initial_visible);
+            if screenshot_dir.is_none() {
+                state.updater.start_background_check(&cc.egui_ctx, false);
+            }
             let pal = state.palette();
             apply_egui_visuals(&cc.egui_ctx, &pal);
             state.last_visuals_pal = Some(pal);
@@ -340,6 +338,26 @@ impl eframe::App for SharedxAiApp {
                 ctx.request_repaint();
             }
 
+            if let Some(notice) = g.updater.poll() {
+                match notice {
+                    UpdatePollNotice::UpToDate => {
+                        g.toast.show(
+                            format!("{APP_TITLE} está actualizado"),
+                            ToastKind::Success,
+                        );
+                    }
+                    UpdatePollNotice::UpdateFound(ver) => {
+                        g.toast.show(
+                            format!("Nueva versión disponible: v{ver}"),
+                            ToastKind::Info,
+                        );
+                    }
+                    UpdatePollNotice::Error(err) => {
+                        g.toast.show(err, ToastKind::Error);
+                    }
+                }
+            }
+
             let need_250 = g.is_server_running()
                 || g.is_tunnel_running()
                 || g.active_sync_count() > 0
@@ -454,6 +472,9 @@ impl eframe::App for SharedxAiApp {
             let pal = g.palette();
             sync_ui_visuals(ui, &pal);
             render_main_viewport(&mut g, &ctx, ui, is_screenshot_mode);
+            if !is_screenshot_mode {
+                g.updater.render_modal(&ctx, &pal, APP_TITLE, StudioLang::Es);
+            }
         }
         if !is_screenshot_mode {
             render_options_viewport(&self.core, &ctx);

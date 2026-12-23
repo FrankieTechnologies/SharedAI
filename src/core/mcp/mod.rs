@@ -389,11 +389,10 @@ impl McpRuntimeState {
     }
 
     pub fn deny_request(&self, profile_id: &str, id: &str) {
-        if let Ok(mut map) = self.approvals.write() {
-            if map.get(id).is_some_and(|r| r.profile_id == profile_id) {
+        if let Ok(mut map) = self.approvals.write()
+            && map.get(id).is_some_and(|r| r.profile_id == profile_id) {
                 map.remove(id);
             }
-        }
     }
 
     pub fn consume_approval(&self, profile_id: &str, command: &str, token: Option<&str>) -> bool {
@@ -413,11 +412,10 @@ impl McpRuntimeState {
         if !valid {
             return false;
         }
-        if let Some(rec) = tmap.remove(&tok_hash) {
-            if let Ok(mut amap) = self.approvals.write() {
+        if let Some(rec) = tmap.remove(&tok_hash)
+            && let Ok(mut amap) = self.approvals.write() {
                 amap.remove(&rec.approval_id);
             }
-        }
         true
     }
 
@@ -529,14 +527,13 @@ pub(super) fn effective_origin(st: &McpAppState, headers: &HeaderMap) -> String 
     {
         return explicit.to_string();
     }
-    if !is_loopback_request(headers) {
-        if let Some(pub_u) = st.runtime.public_url() {
+    if !is_loopback_request(headers)
+        && let Some(pub_u) = st.runtime.public_url() {
             let trimmed = pub_u.trim().trim_end_matches('/');
             if !trimmed.is_empty() {
                 return trimmed.to_string();
             }
         }
-    }
     request_origin(headers)
 }
 

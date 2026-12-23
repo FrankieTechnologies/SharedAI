@@ -36,14 +36,13 @@ fn find_active_profile(
 }
 
 fn extract_bearer(headers: &HeaderMap) -> Option<String> {
-    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
-        if let Some(tok) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")) {
+    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+        && let Some(tok) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")) {
             let t = tok.trim();
             if !t.is_empty() {
                 return Some(t.to_string());
             }
         }
-    }
     if let Some(tok) = headers.get("x-mcp-token").and_then(|v| v.to_str().ok()) {
         let t = tok.trim();
         if !t.is_empty() {
@@ -223,11 +222,10 @@ async fn handle_mcp_post(
         Err(resp) => return resp,
     };
 
-    if let Ok(mut guard) = st.registry.write() {
-        if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+    if let Ok(mut guard) = st.registry.write()
+        && let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
             p.req_count = p.req_count.saturating_add(1);
         }
-    }
 
     let req: Value = match serde_json::from_str(body) {
         Ok(v) => v,

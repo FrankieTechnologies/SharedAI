@@ -32,11 +32,10 @@ pub(super) fn tool_get_recent_tool_calls(
         if errors_only && c.ok {
             continue;
         }
-        if let Some(ref f) = filter_tool {
-            if !c.tool.to_ascii_lowercase().contains(f) {
+        if let Some(ref f) = filter_tool
+            && !c.tool.to_ascii_lowercase().contains(f) {
                 continue;
             }
-        }
         let st = if c.ok { "OK" } else { "ERR" };
         lines.push(format!("[{}] {} {} ({}ms)", c.time, st, c.tool, c.ms));
         if lines.len() >= limit {
@@ -147,11 +146,10 @@ fn check_catastrophic_command(command: &str) -> Option<&'static str> {
         ),
     ];
     for (pat, reason) in patterns {
-        if let Ok(re) = RegexBuilder::new(pat).case_insensitive(true).build() {
-            if re.is_match(&lower) {
+        if let Ok(re) = RegexBuilder::new(pat).case_insensitive(true).build()
+            && re.is_match(&lower) {
                 return Some(reason);
             }
-        }
     }
     None
 }
@@ -175,8 +173,8 @@ pub(super) fn tool_execute_command(
         .ok_or("Falta el parámetro 'command'.")?;
     let approval_token = args.get("approval_token").and_then(|v| v.as_str());
 
-    if let Some(reason) = check_catastrophic_command(command) {
-        if !runtime.consume_approval(&profile.id, command, approval_token) {
+    if let Some(reason) = check_catastrophic_command(command)
+        && !runtime.consume_approval(&profile.id, command, approval_token) {
             let req = runtime.request_approval(&profile.id, command, reason);
             return Err(format!(
                 "Comando bloqueado por guardia de seguridad ({reason}).\n\
@@ -185,7 +183,6 @@ pub(super) fn tool_execute_command(
                 req.id, profile.id
             ));
         }
-    }
 
     let cwd = if let Some(ref dir) = profile.project_dir {
         dir.clone()

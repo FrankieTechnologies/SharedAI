@@ -3,9 +3,9 @@ pub mod rows;
 pub use rows::{info_link_panel_tile_w, McpLinkTileAction};
 pub use studio_ui::widgets::{
     action_nav_card, info_copy_tile_w, info_link_tile_w, paint_divider, paint_status_badge,
-    primary_cta_btn, small_accent_btn, small_danger_btn, small_secondary_btn,
-    small_secondary_icon_btn, toggle_switch, token_copy_tile_w, truncate_text_to_width,
-    LinkTileAction, TokenTileAction,
+    primary_cta_btn, small_accent_btn, small_accent_icon_btn, small_danger_btn,
+    small_secondary_btn, small_secondary_icon_btn, toggle_switch, token_copy_tile_w,
+    truncate_text_to_width, LinkTileAction, TokenTileAction,
 };
 
 use studio_ui::{Icon, ThemePalette};

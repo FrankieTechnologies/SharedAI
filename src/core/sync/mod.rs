@@ -167,11 +167,10 @@ impl SyncServerRuntime {
         if let Ok(mut r) = self.revoked.write() {
             r.insert((share_id.to_string(), client_id.to_string()));
         }
-        if let Ok(mut m) = self.clients.write() {
-            if let Some(list) = m.get_mut(share_id) {
+        if let Ok(mut m) = self.clients.write()
+            && let Some(list) = m.get_mut(share_id) {
                 list.retain(|c| c.client_id != client_id);
             }
-        }
     }
 
     /// Llamado al regenerar el token de sincronización: desconecta a todos los clientes actuales.

@@ -1,4 +1,5 @@
 use super::render_back_header;
+use super::users::resolve_user_icon_color;
 use crate::core::shares::SharedFolder;
 use crate::ui::icons::{file_tree_icon, paint_glyph, user_profile_icon, Icon};
 use crate::ui::state::{AppState, ShareRightView};
@@ -88,6 +89,7 @@ pub(super) fn render_right_tree(
                     FontId::proportional(11.0),
                     (w - 26.0).max(24.0),
                 );
+                let usr_col = resolve_user_icon_color(&prof.icon_color, pal);
                 paint_glyph(
                     ui.painter(),
                     Pos2::new(r.left() + 11.0, r.center().y),
@@ -96,7 +98,7 @@ pub(super) fn render_right_tree(
                     if is_sel {
                         pal.accent_on_soft
                     } else {
-                        pal.amber_pause
+                        usr_col
                     },
                 );
                 ui.painter().text(
@@ -490,8 +492,8 @@ pub(super) fn render_right_tree(
     }
 
     if let Some((rel, is_excl)) = toggle_hide {
-        if let Ok(mut guard) = state.shares.write() {
-            if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+        if let Ok(mut guard) = state.shares.write()
+            && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                 if let Some(ref pid) = selected_prof_id {
                     let global_hidden = sh.is_hidden_effective(&rel, is_excl, None);
                     let cur_hidden = sh
@@ -539,13 +541,12 @@ pub(super) fn render_right_tree(
                     }
                 }
             }
-        }
         state.save_shares_now();
     }
 
     if let Some(rel) = toggle_nodl {
-        if let Ok(mut guard) = state.shares.write() {
-            if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+        if let Ok(mut guard) = state.shares.write()
+            && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                 if let Some(ref pid) = selected_prof_id {
                     let global_blocked = !sh.is_path_download_allowed(&rel, None);
                     let cur_blocked = sh
@@ -580,7 +581,6 @@ pub(super) fn render_right_tree(
                     }
                 }
             }
-        }
         state.save_shares_now();
     }
 }

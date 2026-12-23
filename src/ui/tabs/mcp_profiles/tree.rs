@@ -273,14 +273,13 @@ fn render_mcp_folder_tree(
         state.mcp_tree_cache_key = None;
     }
     if let Some(rel) = toggle_hidden {
-        if let Ok(mut guard) = state.mcp_profiles.write() {
-            if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+        if let Ok(mut guard) = state.mcp_profiles.write()
+            && let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
                 let norm = rel.trim_matches('/').replace('\\', "/");
                 if !p.hidden_paths.remove(&norm) {
                     p.hidden_paths.insert(norm);
                 }
             }
-        }
         state.save_mcp_now();
     }
 }

@@ -949,11 +949,10 @@ pub(super) async fn mcp_panel_toggle_hidden(
     }
     let snapshot = {
         let mut guard = st.registry.write().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = guard.iter_mut().find(|x| x.id == uuid) {
-            if !p.hidden_paths.remove(&norm) {
+        if let Some(p) = guard.iter_mut().find(|x| x.id == uuid)
+            && !p.hidden_paths.remove(&norm) {
                 p.hidden_paths.insert(norm);
             }
-        }
         guard.clone()
     };
     save_mcp_profiles(&snapshot);

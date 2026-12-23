@@ -72,11 +72,10 @@ pub(super) fn render_mcp_overview(
         if commit {
             let next_name = state.rename_mcp_buf.trim().to_string();
             if !next_name.is_empty() {
-                if let Ok(mut g) = state.mcp_profiles.write() {
-                    if let Some(p) = g.iter_mut().find(|x| x.id == profile.id) {
+                if let Ok(mut g) = state.mcp_profiles.write()
+                    && let Some(p) = g.iter_mut().find(|x| x.id == profile.id) {
                         p.name = next_name;
                     }
-                }
                 state.save_mcp_now();
             }
             state.renaming_mcp_id = None;
@@ -305,16 +304,14 @@ pub(super) fn render_mcp_overview(
             folder_btn_lbl,
             (w - half - 6.0).max(90.0),
             32.0,
-        ) {
-            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                if let Ok(mut guard) = state.mcp_profiles.write() {
-                    if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+        )
+            && let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                if let Ok(mut guard) = state.mcp_profiles.write()
+                    && let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
                         p.project_dir = Some(dir);
                     }
-                }
                 state.save_mcp_now();
             }
-        }
     });
 
     if let Some(ref err) = state.status_error {
@@ -357,11 +354,10 @@ pub(super) fn render_mcp_overview(
         state.mcp_expose_menu_open = !state.mcp_expose_menu_open;
     }
 
-    if state.mcp_expose_menu_open {
-        if let Some(anchor) = expose_anchor {
+    if state.mcp_expose_menu_open
+        && let Some(anchor) = expose_anchor {
             render_expose_provider_popup(state, ui, pal, anchor, expose_clicked);
         }
-    }
 }
 
 
@@ -592,11 +588,10 @@ pub(super) fn render_mcp_settings(
                 "Activa este perfil MCP y levanta el túnel automáticamente al abrir la app usando el último proveedor estable.",
                 profile.auto_start,
             ) {
-                if let Ok(mut guard) = state.mcp_profiles.write() {
-                    if let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
+                if let Ok(mut guard) = state.mcp_profiles.write()
+                    && let Some(p) = guard.iter_mut().find(|x| x.id == profile.id) {
                         p.auto_start = !p.auto_start;
                     }
-                }
                 state.save_mcp_now();
             }
             ui.add_space(8.0);

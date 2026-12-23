@@ -29,6 +29,17 @@ pub const USER_ICON_OPTIONS: &[(&str, &str)] = &[
     ("heart", "Favorito"),
 ];
 
+pub const USER_COLOR_OPTIONS: &[(&str, &str)] = &[
+    ("#F59E0B", "Ámbar"),
+    ("#3B82F6", "Azul"),
+    ("#10B981", "Verde"),
+    ("#8B5CF6", "Violeta"),
+    ("#EC4899", "Rosa"),
+    ("#EF4444", "Rojo"),
+    ("#06B6D4", "Cian"),
+    ("#F97316", "Naranja"),
+];
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AccessProfile {
     pub id: String,
@@ -41,6 +52,9 @@ pub struct AccessProfile {
     pub password: String,
     #[serde(default = "default_user_icon")]
     pub icon: String,
+    /// Color hexadecimal personalizado del icono (ej. `"#3B82F6"`). Vacío = ámbar por defecto.
+    #[serde(default)]
+    pub icon_color: String,
     #[serde(default)]
     pub require_username: bool,
     #[serde(default = "default_true")]
@@ -366,13 +380,12 @@ impl SharedFolder {
             return false;
         }
         // Las reglas por usuario tienen prioridad sobre Global para poder sobrescribirlo.
-        if let Some(p) = profile {
-            if let Some(user_hidden) =
+        if let Some(p) = profile
+            && let Some(user_hidden) =
                 eval_override_pair(&p.hidden_paths, &p.unhidden_paths, rel_posix)
             {
                 return user_hidden;
             }
-        }
         if let Some(global_hidden) =
             eval_override_pair(&self.hidden_paths, &self.unhidden_paths, rel_posix)
         {
@@ -398,13 +411,12 @@ impl SharedFolder {
 
     /// Evalúa solo las reglas por ruta de descarga (ignorando el permiso general de descargas).
     pub fn is_path_download_allowed(&self, rel_posix: &str, profile: Option<&AccessProfile>) -> bool {
-        if let Some(p) = profile {
-            if let Some(user_blocked) =
+        if let Some(p) = profile
+            && let Some(user_blocked) =
                 eval_override_pair(&p.no_download_paths, &p.allow_download_paths, rel_posix)
             {
                 return !user_blocked;
             }
-        }
         !matches_path_or_ancestor(&self.no_download_paths, rel_posix)
     }
 
@@ -562,8 +574,8 @@ pub fn build_interactive_tree_for_share(
             has_children,
             is_excluded_default: false,
         });
-        if has_children && expanded_dirs.contains(&mount_name) {
-            if let Ok(rc) = fs::canonicalize(&mount_dir) {
+        if has_children && expanded_dirs.contains(&mount_name)
+            && let Ok(rc) = fs::canonicalize(&mount_dir) {
                 let mut ancestors = vec![!is_last];
                 walk_tree_rows(
                     &rc,
@@ -576,7 +588,6 @@ pub fn build_interactive_tree_for_share(
                     &mut rows,
                 );
             }
-        }
     }
     rows
 }

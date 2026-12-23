@@ -153,11 +153,10 @@ impl RemoteTree {
             .get(&norm.to_lowercase())
             .cloned()
             .unwrap_or(norm);
-        if let Some(old) = self.nodes.remove(&key) {
-            if !old.is_dir {
+        if let Some(old) = self.nodes.remove(&key)
+            && !old.is_dir {
                 self.total_remote_files = self.total_remote_files.saturating_sub(1);
             }
-        }
         self.lower_index.remove(&key.to_lowercase());
         self.rebuild_children();
     }
@@ -259,15 +258,12 @@ impl VfsState {
         if !local.is_file() {
             return false;
         }
-        if let Ok(meta) = self.cache_meta.read() {
-            if let Some(rec) = meta.get(&norm) {
-                if let Ok(tree) = self.tree.read() {
-                    if let Some(node) = tree.nodes.get(&norm) {
+        if let Ok(meta) = self.cache_meta.read()
+            && let Some(rec) = meta.get(&norm)
+                && let Ok(tree) = self.tree.read()
+                    && let Some(node) = tree.nodes.get(&norm) {
                         return rec.remote_mtime_ms == node.mtime_ms && rec.size == node.size;
                     }
-                }
-            }
-        }
         true
     }
 
@@ -319,14 +315,13 @@ impl VfsState {
             }
         }
 
-        if !removed_keys.is_empty() {
-            if let Ok(mut meta) = self.cache_meta.write() {
+        if !removed_keys.is_empty()
+            && let Ok(mut meta) = self.cache_meta.write() {
                 for k in &removed_keys {
                     meta.remove(k);
                 }
                 save_cache_meta(&self.mount_id, &meta);
             }
-        }
 
         let remote_count = new_tree.total_remote_files;
         if let Ok(mut t) = self.tree.write() {
@@ -429,14 +424,12 @@ impl VfsState {
     pub fn touch_access(&self, rel: &str) {
         let norm = normalize_rel(rel);
         let now = now_unix_secs();
-        if let Ok(mut meta) = self.cache_meta.write() {
-            if let Some(rec) = meta.get_mut(&norm) {
-                if now.saturating_sub(rec.last_accessed_secs) >= 60 {
+        if let Ok(mut meta) = self.cache_meta.write()
+            && let Some(rec) = meta.get_mut(&norm)
+                && now.saturating_sub(rec.last_accessed_secs) >= 60 {
                     rec.last_accessed_secs = now;
                     save_cache_meta(&self.mount_id, &meta);
                 }
-            }
-        }
     }
 
     pub fn upload_local_file(&self, rel: &str) -> Result<(), String> {
@@ -674,8 +667,8 @@ impl VfsState {
 
         // Collect all files matching this path or inside this folder
         let mut to_hydrate = Vec::new();
-        if let Ok(t) = self.tree.read() {
-            if let Some(node) = t.resolve(&norm) {
+        if let Ok(t) = self.tree.read()
+            && let Some(node) = t.resolve(&norm) {
                 let canon = node.rel_path.clone();
                 if !node.is_dir {
                     to_hydrate.push(canon);
@@ -688,7 +681,6 @@ impl VfsState {
                     }
                 }
             }
-        }
         to_hydrate
     }
 
@@ -842,13 +834,12 @@ impl VfsState {
                 .map(|t| t.total_remote_files)
                 .unwrap_or(0)
         });
-        if let Ok(mut g) = self.mounts.write() {
-            if let Some(m) = g.iter_mut().find(|x| x.id == self.mount_id) {
+        if let Ok(mut g) = self.mounts.write()
+            && let Some(m) = g.iter_mut().find(|x| x.id == self.mount_id) {
                 m.file_count = cached_count;
                 m.remote_file_count = remote_count;
                 m.cache_bytes = cached_bytes;
             }
-        }
     }
 
     fn push_transfer(
@@ -858,8 +849,8 @@ impl VfsState {
         bytes: u64,
         status: TransferStatus,
     ) {
-        if let Ok(mut g) = self.mounts.write() {
-            if let Some(m) = g.iter_mut().find(|x| x.id == self.mount_id) {
+        if let Ok(mut g) = self.mounts.write()
+            && let Some(m) = g.iter_mut().find(|x| x.id == self.mount_id) {
                 m.transfers.insert(
                     0,
                     TransferLogEntry {
@@ -874,7 +865,6 @@ impl VfsState {
                     m.transfers.truncate(200);
                 }
             }
-        }
     }
 
     async fn download_remote_bytes(&self, rel: &str) -> Result<Vec<u8>, String> {
@@ -1049,8 +1039,8 @@ fn list_cached_files(cache_dir: &Path) -> Vec<(String, PathBuf, u64, u64)> {
             let Ok(md) = entry.metadata() else { continue };
             if md.is_dir() {
                 walk(root, &p, out);
-            } else if md.is_file() {
-                if let Ok(rel_p) = p.strip_prefix(root) {
+            } else if md.is_file()
+                && let Ok(rel_p) = p.strip_prefix(root) {
                     let rel = normalize_rel(&rel_p.to_string_lossy());
                     if rel.ends_with(".sharedxai_part") {
                         continue;
@@ -1063,7 +1053,6 @@ fn list_cached_files(cache_dir: &Path) -> Vec<(String, PathBuf, u64, u64)> {
                         .unwrap_or(0);
                     out.push((rel, p, md.len(), mtime_secs));
                 }
-            }
         }
     }
     if cache_dir.exists() {
@@ -1114,6 +1103,7 @@ fn remove_empty_dirs(root: &Path) -> std::io::Result<()> {
 // ---------------------------------------------------------------------------
 
 #[cfg(windows)]
+#[allow(unsafe_op_in_unsafe_fn)]
 mod win_mount {
     use super::*;
     use crate::core::sync::winfsp_ffi::*;
@@ -1535,8 +1525,8 @@ mod win_mount {
             *file_info = fill_file_info(state, &handle.rel_path, false, sz, now_unix_ms());
             return STATUS_SUCCESS;
         }
-        if let Ok(tree) = state.tree.read() {
-            if let Some(node) = tree.resolve(&handle.rel_path) {
+        if let Ok(tree) = state.tree.read()
+            && let Some(node) = tree.resolve(&handle.rel_path) {
                 *file_info = fill_file_info(
                     state,
                     &node.rel_path,
@@ -1546,7 +1536,6 @@ mod win_mount {
                 );
                 return STATUS_SUCCESS;
             }
-        }
         *file_info = fill_file_info(state, &handle.rel_path, handle.is_dir, 0, now_unix_ms());
         STATUS_SUCCESS
     }
@@ -1583,8 +1572,8 @@ mod win_mount {
             entries.push(("..".to_string(), dir_info));
         }
 
-        if let Ok(tree) = state.tree.read() {
-            if let Some(child_keys) = tree.children.get(&handle.rel_path) {
+        if let Ok(tree) = state.tree.read()
+            && let Some(child_keys) = tree.children.get(&handle.rel_path) {
                 for key in child_keys {
                     if let Some(node) = tree.nodes.get(key) {
                         let fi = fill_file_info(
@@ -1598,7 +1587,6 @@ mod win_mount {
                     }
                 }
             }
-        }
 
         let start_idx = if let Some(ref m) = marker_str {
             match entries.iter().position(|(name, _)| name.eq_ignore_ascii_case(m)) {

@@ -334,11 +334,10 @@ fn read_xlsx(path: &Path, args: &Value) -> Result<String, String> {
         let mut min_col = usize::MAX;
         for (r_ref, val) in cells {
             if let Some((c, r)) = parse_cell_ref(&r_ref) {
-                if let Some((c1, r1, c2, r2)) = range_bounds {
-                    if c < c1 || c > c2 || r < r1 || r > r2 {
+                if let Some((c1, r1, c2, r2)) = range_bounds
+                    && (c < c1 || c > c2 || r < r1 || r > r2) {
                         continue;
                     }
-                }
                 min_col = min_col.min(c);
                 max_col = max_col.max(c);
                 rows_map.entry(r).or_default().push((c, val));

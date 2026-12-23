@@ -267,11 +267,10 @@ pub(super) fn tool_delete_file(profile: &McpProfile, args: &Value) -> Result<Str
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let target = resolve_path(profile, raw_path, true)?;
-    if let Ok(root) = require_project_root(profile) {
-        if target == root {
+    if let Ok(root) = require_project_root(profile)
+        && target == root {
             return Err("No se puede eliminar la carpeta raíz del proyecto.".to_string());
         }
-    }
     if target.is_dir() {
         if recursive {
             fs::remove_dir_all(&target).map_err(|e| format!("Error eliminando carpeta: {e}"))?;

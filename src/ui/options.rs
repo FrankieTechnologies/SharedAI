@@ -5,7 +5,7 @@ use crate::ui::icons::{
     CustomIcon, Icon,
 };
 use crate::ui::state::{AppState, CredSection, OptionsTab};
-use crate::ui::tab_tunnel::{render_cf_worker_copy_js_btn, render_token_instructions_card};
+use crate::ui::tabs::tunnel::{render_cf_worker_copy_js_btn, render_token_instructions_card};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
     paint_divider, setting_toggle_row, small_accent_btn, small_secondary_btn,
@@ -18,8 +18,8 @@ use egui::{
 use std::sync::{Arc, Mutex};
 use studio_ui::{
     options_section_header as section_header, render_appearance_section,
-    render_options_viewport as studio_render_options_viewport, OptionsTabItem, ThemeMode,
-    STUDIO_UI_VERSION,
+    render_options_viewport as studio_render_options_viewport, OptionsTabItem, StudioLang,
+    ThemeMode, STUDIO_UI_VERSION,
 };
 
 pub const OPTIONS_WIN_TITLE: &str = concat!("Opciones de ", crate::app_name!());
@@ -136,7 +136,7 @@ fn render_options_tab_body(
         OptionsTab::Appearance => render_appearance_tab(state, ui, pal),
         OptionsTab::System => render_system_section(state, ui, pal),
         OptionsTab::Exclusions => render_exclusions_section(state, ui, pal),
-        OptionsTab::About => render_about_section(ui, pal),
+        OptionsTab::About => render_about_section(state, ui, pal),
     }
 }
 
@@ -964,17 +964,14 @@ fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal:
         let still_down = ui.ctx().input(|i| i.pointer.any_down());
         if !still_down || !reorder_mode {
             state.dragging_provider_idx = None;
-        } else if let Some(pos) = ui.ctx().input(|i| i.pointer.interact_pos()) {
-            if let Some(target_idx) = row_rects
+        } else if let Some(pos) = ui.ctx().input(|i| i.pointer.interact_pos())
+            && let Some(target_idx) = row_rects
                 .iter()
                 .position(|r| pos.y >= r.top() && pos.y <= r.bottom())
-            {
-                if target_idx != drag_idx {
+                && target_idx != drag_idx {
                     state.config.move_provider_order(drag_idx, target_idx);
                     state.dragging_provider_idx = Some(target_idx);
                 }
-            }
-        }
     }
 
     if let Some(pid) = toggle_shared {
@@ -1916,11 +1913,10 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                             &state.config.ignored_dirs,
                             &state.config.ignored_files,
                         );
-                        if let Ok(kb) = state.max_kb_buf.trim().parse::<u64>() {
-                            if kb > 0 {
+                        if let Ok(kb) = state.max_kb_buf.trim().parse::<u64>()
+                            && kb > 0 {
                                 state.config.max_file_bytes = kb * 1024;
                             }
-                        }
                         let pending_tok = state.new_github_token_buf.trim().to_string();
                         if !pending_tok.is_empty() {
                             let _ = AppConfig::save_github_token(&pending_tok);
@@ -1937,7 +1933,7 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
         });
 }
 
-fn render_about_section(ui: &mut egui::Ui, pal: &ThemePalette) {
+fn render_about_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette) {
     section_header(ui, pal, "ACERCA DE");
     ui.label(
         RichText::new(format!(
@@ -1955,4 +1951,11 @@ fn render_about_section(ui: &mut egui::Ui, pal: &ThemePalette) {
         .size(12.0)
         .color(pal.on_surface_muted),
     );
+    ui.add_space(10.0);
+    paint_divider(ui, pal);
+    ui.add_space(8.0);
+    let ctx = ui.ctx().clone();
+    state
+        .updater
+        .render_about_update_row(ui, &ctx, pal, StudioLang::Es);
 }

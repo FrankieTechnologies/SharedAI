@@ -235,7 +235,8 @@ const STYLE: &str = r#"
   .badge-ic { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
   .badge-ic svg { width: 13px; height: 13px; flex-shrink: 0; }
   .user-btn { display: inline-flex; align-items: center; gap: 8px; }
-  .user-btn svg { width: 15px; height: 15px; flex-shrink: 0; color: #adabaa; }
+  .user-btn .u-ic { display: inline-flex; align-items: center; color: #adabaa; }
+  .user-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
   .login-card { width: 100%; max-width: 380px; margin: 72px auto; background: #1e1e1e; border: 1px solid #313030; border-radius: 10px; padding: 24px; }
   .login-card input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #313030; background: #121212; color: #f3f0ef; margin: 12px 0; font-size: 14px; }
   .err { color: #ff8982; font-size: 13px; margin-bottom: 8px; }
@@ -289,8 +290,13 @@ pub(super) fn render_login_page(share: &SharedFolder, next_url: &str, wrong: boo
             let req_u = if p.require_username { "1" } else { "0" };
             let req_p = if p.require_password { "1" } else { "0" };
             let ic_svg = user_icon_svg(&p.icon);
+            let ic_style = if p.icon_color.trim().is_empty() {
+                String::new()
+            } else {
+                format!(" style='color:{};'", html_escape(p.icon_color.trim()))
+            };
             user_buttons_html.push_str(&format!(
-                "<button type='button' class='user-btn' onclick=\"selectUser('{id_esc}', '{lbl_esc}', {req_u}, {req_p})\">{ic_svg}<span>{lbl_esc}</span></button>"
+                "<button type='button' class='user-btn' onclick=\"selectUser('{id_esc}', '{lbl_esc}', {req_u}, {req_p})\"><span class='u-ic'{ic_style}>{ic_svg}</span><span>{lbl_esc}</span></button>"
             ));
         }
     }
@@ -714,8 +720,13 @@ pub(super) fn render_browse(
 
     let logout_html = if let Some(ref p) = profile {
         let ic_svg = user_icon_svg(&p.icon);
+        let ic_style = if p.icon_color.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" style='color:{};'", html_escape(p.icon_color.trim()))
+        };
         format!(
-            " <span class='badge badge-ic'>{ic_svg}<span>{}</span></span> <a class='meta' style='margin-left:8px;' href='{base_prefix}/login'>Cambiar usuario</a> <a class='meta' style='margin-left:8px;' href='{base_prefix}/logout'>Salir</a>",
+            " <span class='badge badge-ic'><span style='display:inline-flex;align-items:center;'{ic_style}>{ic_svg}</span><span>{}</span></span> <a class='meta' style='margin-left:8px;' href='{base_prefix}/login'>Cambiar usuario</a> <a class='meta' style='margin-left:8px;' href='{base_prefix}/logout'>Salir</a>",
             html_escape(&p.label)
         )
     } else if share.multi_user {
@@ -733,8 +744,8 @@ pub(super) fn render_browse(
     let state_url = format!("{base_prefix}/_state{key_q_only}");
     let initial_sig = compute_share_signature(&share, &rules, profile.as_deref());
 
-    if let Some(ref target) = target_opt {
-        if target.is_file() {
+    if let Some(ref target) = target_opt
+        && target.is_file() {
             let allow_dl = share.is_download_allowed_for(&rel_posix, profile.as_deref());
             let encoded_rel = encode_path_segments(&rel_posix);
             let view_url = format!("{base_prefix}/view/{encoded_rel}{key_q_only}");
@@ -831,7 +842,6 @@ pub(super) fn render_browse(
             ))
             .into_response();
         }
-    }
 
     let mode_badge = if share.allow_downloads {
         "Lectura y descargas"

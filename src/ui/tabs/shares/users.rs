@@ -531,23 +531,20 @@ pub(super) fn render_right_users(
             next_picker = None;
         } else if !just_toggled_picker && ctx.input(|i| i.pointer.any_pressed()) {
             let ppos = ctx.input(|i| i.pointer.interact_pos());
-            if let Some(p) = ppos {
-                if !area_resp.response.rect.contains(p) && !anchor_rect.contains(p) {
+            if let Some(p) = ppos
+                && !area_resp.response.rect.contains(p) && !anchor_rect.contains(p) {
                     next_picker = None;
                 }
-            }
         }
     }
     ctx.data_mut(|d| d.insert_temp(picker_state_id, next_picker));
 
     if let Some((pid, new_icon)) = set_user_icon {
-        if let Ok(mut guard) = state.shares.write() {
-            if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
-                if let Some(p) = sh.passwords.iter_mut().find(|x| x.id == pid) {
+        if let Ok(mut guard) = state.shares.write()
+            && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id)
+                && let Some(p) = sh.passwords.iter_mut().find(|x| x.id == pid) {
                     p.icon = new_icon;
                 }
-            }
-        }
         state.save_shares_now();
     }
 
@@ -623,11 +620,10 @@ pub(super) fn render_right_edit_global(
                 "Permite descargar archivos al entrar como Global.",
                 share.allow_downloads,
             ) {
-                if let Ok(mut guard) = state.shares.write() {
-                    if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                if let Ok(mut guard) = state.shares.write()
+                    && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                         sh.allow_downloads = !sh.allow_downloads;
                     }
-                }
                 state.save_shares_now();
             }
         });
@@ -690,13 +686,12 @@ pub(super) fn render_right_edit_global(
             }
             ui.add_space(8.0);
             if small_accent_btn(ui, pal, "Guardar Global", half, 32.0) {
-                if let Ok(mut guard) = state.shares.write() {
-                    if let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
+                if let Ok(mut guard) = state.shares.write()
+                    && let Some(sh) = guard.iter_mut().find(|s| s.id == sel_id) {
                         sh.global_access_enabled = state.global_access_enabled;
                         sh.global_require_password = state.global_req_password;
                         sh.global_password = state.global_pw_buf.trim().to_string();
                     }
-                }
                 state.save_shares_now();
                 state.share_right_view = ShareRightView::Users;
             }

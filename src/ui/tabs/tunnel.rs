@@ -7,8 +7,8 @@ use crate::ui::state::{AppState, AppTab};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{
     info_link_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
-    small_accent_btn, small_secondary_btn, small_secondary_icon_btn, styled_singleline_input,
-    toggle_switch, truncate_text_to_width, LinkTileAction,
+    small_accent_btn, small_accent_icon_btn, small_secondary_btn, small_secondary_icon_btn,
+    styled_singleline_input, toggle_switch, truncate_text_to_width, LinkTileAction,
 };
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke,
@@ -176,7 +176,7 @@ fn render_left_column(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalett
                     }
                 }
                 ui.add_space(btn_gap);
-                if small_accent_btn(ui, pal, "+ Añadir", btn_w_right, 30.0) {
+                if small_accent_icon_btn(ui, pal, Icon::Plus, "Añadir", btn_w_right, 30.0) {
                     let folder = PathBuf::from(state.config.last_folder.trim());
                     if folder.exists() && folder.is_dir() {
                         if !state.draft_share_dirs.contains(&folder) {
@@ -1294,11 +1294,10 @@ fn render_right_panel(
                 }
             });
 
-        if let Some(idx) = remove_idx {
-            if idx < state.draft_share_dirs.len() {
+        if let Some(idx) = remove_idx
+            && idx < state.draft_share_dirs.len() {
                 state.draft_share_dirs.remove(idx);
             }
-        }
     }
 
     let has_draft_folder =

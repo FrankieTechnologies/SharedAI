@@ -394,11 +394,10 @@ fn candidate_dll_paths() -> Vec<String> {
 }
 
 pub fn is_winfsp_installed() -> bool {
-    if let Ok(g) = WINFSP_CACHE.lock() {
-        if g.is_some() {
+    if let Ok(g) = WINFSP_CACHE.lock()
+        && g.is_some() {
             return true;
         }
-    }
     for path in candidate_dll_paths() {
         if path.contains('\\') && std::path::Path::new(&path).exists() {
             return true;
@@ -409,11 +408,10 @@ pub fn is_winfsp_installed() -> bool {
 
 impl WinFspApi {
     pub fn load() -> Result<&'static WinFspApi, String> {
-        if let Ok(g) = WINFSP_CACHE.lock() {
-            if let Some(api) = *g {
+        if let Ok(g) = WINFSP_CACHE.lock()
+            && let Some(api) = *g {
                 return Ok(api);
             }
-        }
 
         let mut hmod = std::ptr::null_mut();
         for cand in candidate_dll_paths() {
@@ -500,12 +498,14 @@ pub unsafe fn wide_ptr_to_string(ptr: *const u16) -> String {
     if ptr.is_null() {
         return String::new();
     }
-    let mut len = 0usize;
-    while *ptr.add(len) != 0 {
-        len += 1;
+    unsafe {
+        let mut len = 0usize;
+        while *ptr.add(len) != 0 {
+            len += 1;
+        }
+        let slice = std::slice::from_raw_parts(ptr, len);
+        String::from_utf16_lossy(slice)
     }
-    let slice = std::slice::from_raw_parts(ptr, len);
-    String::from_utf16_lossy(slice)
 }
 
 /// Converts Unix epoch milliseconds to Windows FILETIME (100-ns intervals since 1601-01-01).
