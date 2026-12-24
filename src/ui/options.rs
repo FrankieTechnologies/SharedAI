@@ -16,6 +16,7 @@ use egui::{
     RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2, ViewportId,
 };
 use std::sync::{Arc, Mutex};
+use studio_ui::widgets::{styled_multiline_input, ui_number_stepper_ext};
 use studio_ui::{
     options_section_header as section_header, render_appearance_section,
     render_options_viewport as studio_render_options_viewport, OptionsTabItem, StudioLang,
@@ -270,7 +271,7 @@ fn render_system_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePal
             });
 
             ui.add_space(10.0);
-            ui.separator();
+            paint_divider(ui, pal);
             ui.add_space(8.0);
 
             ui.label(
@@ -299,15 +300,19 @@ fn render_system_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePal
                             .color(pal.on_surface_muted),
                     );
                     ui.add_space(3.0);
-                    let mut max_mb = state.config.sync_cache_max_mb;
-                    let resp = ui.add(
-                        egui::DragValue::new(&mut max_mb)
-                            .range(0..=1_048_576)
-                            .speed(64.0)
-                            .suffix(" MB"),
-                    );
-                    if resp.changed() {
-                        state.config.sync_cache_max_mb = max_mb;
+                    let mut max_mb = state.config.sync_cache_max_mb.min(1_048_576) as u32;
+                    if ui_number_stepper_ext(
+                        ui,
+                        pal,
+                        "sharedai_sync_cache_max_mb",
+                        &mut max_mb,
+                        0,
+                        1_048_576,
+                        136.0,
+                        " MB",
+                        true,
+                    ) {
+                        state.config.sync_cache_max_mb = u64::from(max_mb);
                         state.config.save();
                     }
                 });
@@ -319,15 +324,19 @@ fn render_system_section(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePal
                             .color(pal.on_surface_muted),
                     );
                     ui.add_space(3.0);
-                    let mut ttl_h = state.config.sync_cache_ttl_hours;
-                    let resp = ui.add(
-                        egui::DragValue::new(&mut ttl_h)
-                            .range(0..=8760)
-                            .speed(1.0)
-                            .suffix(" h"),
-                    );
-                    if resp.changed() {
-                        state.config.sync_cache_ttl_hours = ttl_h;
+                    let mut ttl_h = state.config.sync_cache_ttl_hours.min(8760) as u32;
+                    if ui_number_stepper_ext(
+                        ui,
+                        pal,
+                        "sharedai_sync_cache_ttl_hours",
+                        &mut ttl_h,
+                        0,
+                        8760,
+                        112.0,
+                        " h",
+                        true,
+                    ) {
+                        state.config.sync_cache_ttl_hours = u64::from(ttl_h);
                         state.config.save();
                     }
                 });
@@ -1855,23 +1864,15 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
                     .color(pal.on_surface_muted),
             );
             ui.add_space(6.0);
-            egui::Frame::new()
-                .fill(pal.surface)
-                .stroke(Stroke::new(1.0, pal.outline))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(10, 8))
-                .show(ui, |ui| {
-                    ui.set_width((iw - 22.0).max(120.0));
-                    ui.add(
-                        egui::TextEdit::multiline(&mut state.exclusions_buf)
-                            .desired_rows(3)
-                            .desired_width(f32::INFINITY)
-                            .font(egui::FontId::monospace(12.0))
-                            .text_color(pal.on_surface)
-                            .hint_text(".git, node_modules, .env, ...")
-                            .frame(egui::Frame::NONE),
-                    );
-                });
+            styled_multiline_input(
+                ui,
+                pal,
+                &mut state.exclusions_buf,
+                (iw - 4.0).max(140.0),
+                3,
+                ".git, node_modules, .env, ...",
+                true,
+            );
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.label(

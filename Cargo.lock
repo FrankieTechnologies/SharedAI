@@ -3961,7 +3961,7 @@ dependencies = [
 
 [[package]]
 name = "sharedxai"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -4189,7 +4189,7 @@ dependencies = [
 
 [[package]]
 name = "studio-ui"
-version = "0.18.4"
+version = "0.23.0"
 dependencies = [
  "color-picker",
  "egui",
