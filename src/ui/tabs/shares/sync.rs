@@ -2,7 +2,7 @@ use super::render_back_header;
 use crate::core::shares::SharedFolder;
 use crate::ui::icons::{file_tree_icon, paint_glyph, semibold, Icon};
 use crate::ui::state::{AppState, ShareRightView};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{
     paint_divider, paint_status_badge, setting_toggle_row, small_danger_btn,
     styled_password_input, truncate_text_to_width,

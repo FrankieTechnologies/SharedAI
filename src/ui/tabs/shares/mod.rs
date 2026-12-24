@@ -6,7 +6,7 @@ mod users;
 use crate::core::shares::SharedFolder;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::{AppState, ShareRightView};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{small_accent_icon_btn, toggle_switch, truncate_text_to_width};
 use egui::{
     Align, CornerRadius, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,

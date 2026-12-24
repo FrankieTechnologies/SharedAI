@@ -4,7 +4,7 @@ use crate::ui::icons::{
     paint_glyph, paint_provider_logo, paint_two_line_centered, semibold, Icon,
 };
 use crate::ui::state::{AppState, AppTab};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{
     info_link_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
     small_accent_btn, small_accent_icon_btn, small_secondary_btn, small_secondary_icon_btn,

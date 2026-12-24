@@ -4,7 +4,7 @@ use crate::core::sync::generate_sync_token;
 use crate::core::tunnel::TunnelProvider;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::{AppState, AppTab, ShareRightView};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{
     action_nav_card, info_link_tile_w, paint_divider, paint_status_badge, primary_cta_btn,
     secondary_btn, setting_toggle_row, small_secondary_btn, styled_singleline_input,

@@ -4,7 +4,6 @@ pub mod screenshots;
 pub mod shell;
 pub mod state;
 pub mod tabs;
-pub mod theme;
 pub mod tray;
 pub mod widgets;
 
@@ -13,7 +12,7 @@ use crate::ui::options::{render_options_viewport, OPTIONS_VIEWPORT_ID, OPTIONS_W
 use crate::ui::screenshots::ScreenshotRunner;
 use crate::ui::shell::render_main_viewport;
 use crate::ui::state::{AppState, AppTab};
-use crate::ui::theme::{apply_egui_visuals, sync_ui_visuals};
+use studio_ui::{apply_egui_visuals, sync_ui_visuals};
 use crate::ui::tray::{
     estimate_tray_height, render_tray_viewport, TRAY_POPUP_WIDTH, TRAY_VIEWPORT_ID,
 };

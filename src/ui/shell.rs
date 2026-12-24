@@ -8,7 +8,7 @@ use crate::ui::tabs::mcp_profiles::render_mcp_profiles_tab;
 use crate::ui::tabs::shares::render_shares_tab;
 use crate::ui::tabs::sync::render_sync_tab;
 use crate::ui::tabs::tunnel::render_tunnel_tab;
-use crate::ui::theme::sync_ui_visuals;
+use studio_ui::sync_ui_visuals;
 use crate::ui::APP_ICONS;
 use egui::{Align, Layout, Margin, Pos2, Rect, Stroke, Vec2};
 use studio_ui::{

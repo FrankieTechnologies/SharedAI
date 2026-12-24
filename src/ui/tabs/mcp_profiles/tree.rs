@@ -2,7 +2,7 @@ use super::render_back_header;
 use crate::core::mcp::McpProfile;
 use crate::ui::icons::{file_tree_icon, paint_glyph, Icon};
 use crate::ui::state::{AppState, McpRightView};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{paint_status_badge, truncate_text_to_width};
 use egui::{
     Align, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2,

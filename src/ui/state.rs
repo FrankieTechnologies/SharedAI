@@ -18,7 +18,7 @@ use crate::core::sync::{
     SyncMountRegistry, SyncServerRuntime, SyncStatus,
 };
 use crate::core::tunnel::{spawn_tunnel, RunningTunnel, TunnelEvent, TunnelProvider};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use chrono::Local;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

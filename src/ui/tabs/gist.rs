@@ -2,7 +2,7 @@ use crate::config::mask_token;
 use crate::core::gist::format_bundle_for_ai;
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::AppState;
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{
     info_copy_tile_w, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
     small_danger_btn, styled_singleline_input, toggle_switch,

@@ -4,7 +4,7 @@ use crate::core::sync::{
 };
 use crate::ui::icons::{paint_glyph, paint_two_line_centered, semibold, Icon};
 use crate::ui::state::{AppState, SyncRightView};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{
     action_nav_card, paint_divider, paint_status_badge, primary_cta_btn, secondary_btn,
     small_accent_btn, small_accent_icon_btn, small_secondary_btn, styled_password_input,

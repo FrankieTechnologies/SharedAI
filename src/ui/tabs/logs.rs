@@ -1,6 +1,6 @@
 use crate::ui::icons::{paint_glyph, semibold, Icon};
 use crate::ui::state::{AppState, LogCategory, LogEntry, LogSource};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{small_accent_btn, small_secondary_btn, truncate_text_to_width};
 use egui::{
     Align, CornerRadius, FontId, Id, Layout, Margin, Order, Pos2, Rect, RichText, Sense, Stroke,

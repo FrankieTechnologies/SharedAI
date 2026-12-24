@@ -1,5 +1,5 @@
 use crate::ui::icons::{paint_glyph, Icon};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::truncate_text_to_width;
 use egui::{CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 

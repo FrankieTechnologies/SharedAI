@@ -2,7 +2,7 @@ use super::render_back_header;
 use crate::core::mcp::{generate_mcp_token, McpProfile};
 use crate::ui::icons::{semibold, Icon};
 use crate::ui::state::{AppState, McpRightView};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{paint_status_badge, secondary_btn, setting_toggle_row};
 use egui::{
     Align, Color32, CornerRadius, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,

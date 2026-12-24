@@ -6,7 +6,7 @@ use crate::ui::icons::{
 };
 use crate::ui::state::{AppState, CredSection, OptionsTab};
 use crate::ui::tabs::tunnel::{render_cf_worker_copy_js_btn, render_token_instructions_card};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{
     paint_divider, setting_toggle_row, small_accent_btn, small_secondary_btn,
     styled_password_input, styled_singleline_input, truncate_text_to_width,

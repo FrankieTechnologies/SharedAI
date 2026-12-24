@@ -3,7 +3,7 @@ use super::users::resolve_user_icon_color;
 use crate::core::shares::SharedFolder;
 use crate::ui::icons::{file_tree_icon, paint_glyph, user_profile_icon, Icon};
 use crate::ui::state::{AppState, ShareRightView};
-use crate::ui::theme::ThemePalette;
+use studio_ui::ThemePalette;
 use crate::ui::widgets::{
     paint_divider, small_accent_btn, small_secondary_btn, truncate_text_to_width,
 };

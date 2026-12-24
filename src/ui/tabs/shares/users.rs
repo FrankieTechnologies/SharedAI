@@ -4,7 +4,7 @@ use crate::ui::icons::{
     paint_glyph, paint_two_line_centered, semibold, user_profile_icon, Icon,
 };
 use crate::ui::state::{AppState, ShareRightView};
-use crate::ui::theme::{parse_hex_rgb, ThemePalette};
+use studio_ui::{parse_hex_rgb, ThemePalette};
 use crate::ui::widgets::{
     paint_divider, setting_toggle_row, small_accent_btn, small_accent_icon_btn,
     small_secondary_btn, styled_singleline_input, truncate_text_to_width,

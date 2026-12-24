@@ -1,7 +1,7 @@
 use crate::ui::icons::{cap_center_offset_y, paint_glyph, Icon};
 use crate::ui::options::OPTIONS_WIN_TITLE;
 use crate::ui::state::{AppState, AppTab};
-use crate::ui::theme::{apply_egui_visuals, ThemePalette};
+use studio_ui::{apply_egui_visuals, ThemePalette};
 use crate::ui::widgets::{paint_divider, paint_status_badge};
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, RichText, Sense, Stroke,
