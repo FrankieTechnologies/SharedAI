@@ -9,7 +9,7 @@ use crate::ui::state::{AppState, AppTab, McpRightView};
 use crate::ui::theme::ThemePalette;
 use crate::ui::widgets::{small_accent_icon_btn, toggle_switch, truncate_text_to_width};
 use egui::{
-    Align, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    Align, CornerRadius, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
     Vec2,
 };
 use guide::render_mcp_connect_guide;
@@ -40,11 +40,7 @@ pub fn render_mcp_profiles_tab(
             Vec2::new(right_w, col_h),
             Layout::top_down(Align::Min),
             |ui| {
-                egui::Frame::new()
-                    .fill(pal.surface_card)
-                    .stroke(Stroke::new(1.0, pal.outline))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::same(14))
+                studio_ui::card_frame(pal)
                     .show(ui, |ui| {
                         ui.set_min_size(Vec2::new(
                             (right_w - 30.0).max(200.0),
@@ -93,11 +89,7 @@ fn render_mcp_list_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePale
             let card_w = ui.available_width();
 
             if profiles.is_empty() {
-                egui::Frame::new()
-                    .fill(pal.surface_card)
-                    .stroke(Stroke::new(1.0, pal.outline))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::same(14))
+                studio_ui::card_frame(pal)
                     .show(ui, |ui| {
                         ui.set_width((card_w - 30.0).max(120.0));
                         ui.label(

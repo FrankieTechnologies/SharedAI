@@ -84,11 +84,7 @@ pub fn render_sync_tab(
             Vec2::new(right_w, col_h),
             Layout::top_down(Align::Min),
             |ui| {
-                egui::Frame::new()
-                    .fill(pal.surface_card)
-                    .stroke(Stroke::new(1.0, pal.outline))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::same(14))
+                studio_ui::card_frame(pal)
                     .show(ui, |ui| {
                         ui.set_min_size(Vec2::new(
                             (right_w - 28.0).max(200.0),
@@ -126,10 +122,7 @@ fn render_sync_left(state: &mut AppState, ui: &mut egui::Ui, pal: &ThemePalette)
     ui.add_space(8.0);
 
     if mounts.is_empty() {
-        egui::Frame::new()
-            .fill(pal.surface_card)
-            .stroke(Stroke::new(1.0, pal.outline))
-            .corner_radius(CornerRadius::same(10))
+        studio_ui::card_frame(pal)
             .inner_margin(Margin::same(24))
             .show(ui, |ui| {
                 let avail_h = ui.available_height().max(180.0);

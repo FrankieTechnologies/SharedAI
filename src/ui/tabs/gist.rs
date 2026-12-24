@@ -34,11 +34,7 @@ pub fn render_gist_tab(
             Vec2::new(right_w, col_h),
             Layout::top_down(Align::Min),
             |ui| {
-                egui::Frame::new()
-                    .fill(pal.surface_card)
-                    .stroke(Stroke::new(1.0, pal.outline))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::same(14))
+                studio_ui::card_frame(pal)
                     .show(ui, |ui| {
                         ui.set_min_size(Vec2::new(
                             (right_w - 30.0).max(180.0),
@@ -74,10 +70,7 @@ fn render_gist_left(
     });
     ui.add_space(8.0);
 
-    egui::Frame::new()
-        .fill(pal.surface_card)
-        .stroke(Stroke::new(1.0, pal.outline))
-        .corner_radius(CornerRadius::same(8))
+    studio_ui::card_frame(pal)
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             let w = ui.available_width();

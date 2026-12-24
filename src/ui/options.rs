@@ -714,9 +714,8 @@ fn render_exposure_options_section(state: &mut AppState, ui: &mut egui::Ui, pal:
     let ordered = state.config.ordered_providers();
     let mut row_rects: Vec<Rect> = Vec::with_capacity(ordered.len());
 
-    let list_resp = egui::Frame::new()
-        .fill(pal.surface_card)
-        .corner_radius(CornerRadius::same(10))
+    let list_resp = studio_ui::card_frame(pal)
+        .stroke(Stroke::NONE)
         .inner_margin(Margin::ZERO)
         .show(ui, |ui| {
             ui.set_width(w);
@@ -1066,9 +1065,8 @@ fn render_exclusions_section(state: &mut AppState, ui: &mut egui::Ui, pal: &Them
     section_header(ui, pal, "TOKENS Y CREDENCIALES");
     let w = ui.available_width();
 
-    let list_resp = egui::Frame::new()
-        .fill(pal.surface_card)
-        .corner_radius(CornerRadius::same(10))
+    let list_resp = studio_ui::card_frame(pal)
+        .stroke(Stroke::NONE)
         .inner_margin(Margin::ZERO)
         .show(ui, |ui| {
             ui.set_width(w);
